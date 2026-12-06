@@ -1,13 +1,8 @@
 # 🎬 shorts-factory
 
-> **⚠️ 지금 상태(2026-12-06):** 렌더링 코드·대본·README 는 모두 올라와 있고, 로컬에서 `dist/sample-hometown-tax.mp4` 를 뽑아 검증까지 마쳤습니다.
-> 다만 Pickle GitHub 연결에 **`workflows` 권한이 없어** `.github/workflows/render-shorts.yml` 푸시가 GitHub 에서 거절되었습니다.
-> 그래서 워크플로 파일은 **`ci/render-shorts.yml`** 에 그대로 보관해 두었습니다.
-> GitHub → Settings → Applications → Pickle → Configure 에서 **Actions/Workflows 권한을 허용**한 뒤, 아래 한 줄로 옮기면 자동 렌더링이 켜집니다.
->
-> ```bash
-> mkdir -p .github/workflows && git mv ci/render-shorts.yml .github/workflows/render-shorts.yml && git commit -m "ci: enable shorts render workflow" && git push
-> ```
+> **✅ 지금 상태(2026-12-06):** `.github/workflows/render-shorts.yml` 이 정상 등록되어 클라우드 자동 렌더링이 동작합니다.
+> 첫 실행([Actions #47665300345](https://github.com/rejoice0809/shorts-factory/actions/runs/47665300345))이 1분 28초 만에 성공해 `sample-hometown-tax.mp4`(1080×1920 · 39.7초 · 1.8 MB)와 `-meta.txt` 아티팩트가 생성되었습니다.
+> `scripts/` 에 JSON 을 커밋하면 자동으로 렌더링되고, 결과는 해당 실행의 **Artifacts** 에서 내려받습니다.
 
 대본 JSON 하나만 올리면 **9:16 세로 쇼츠(1080×1920 MP4)** 를 GitHub Actions 클라우드에서 무료로 자동 렌더링하는 파이프라인입니다.
 휴대폰·PC 어디서든 GitHub 앱이나 웹에서 JSON 파일을 고치면 영상이 만들어집니다. 설치할 것도, 켜 둘 PC도 필요 없습니다.
