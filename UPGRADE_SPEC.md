@@ -4,10 +4,10 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 문서 버전 | v1.1 (2026-12-07, 구현 반영 — 변경점은 부록 E) |
+| 문서 버전 | v1.2 (2026-12-07, Pixabay 프로바이더 추가 — 변경점은 부록 F) |
 | 대상 저장소 | `rejoice0809/shorts-factory` (public) |
-| 기준 커밋 | `1f1bbbb` — `feat: 2026 MAMA·아기공룡 둘리 역주행 45초 쇼츠 대본 추가` |
-| 기준 파일 | `render.py`(541줄), `requirements.txt`, `README.md`, `scripts/2026-mama-dooly.json`, `.github/workflows/render-shorts.yml` |
+| 기준 커밋 | `fa6a09e` — `docs: CLAUDE.md 현재 상태를 V2 구현 기준으로 갱신` |
+| 기준 파일 | `render.py`(1,234줄, V2 구현 완료), `requirements.txt`, `README.md`, `CLAUDE.md`, `tests/fixtures/*`, `.github/workflows/render-shorts.yml` |
 | 작성 목적 | 클로드 코드가 이 문서만 읽고 바로 구현할 수 있는 실행 설계서 |
 | 선행 문서 | `CLAUDE.md` (저장소 규칙), `README.md` (사용자용 사용법) |
 
@@ -26,7 +26,7 @@ V2는 그 배경을 **무료 실사 영상 클립** 또는 **천천히 움직이
 
 | # | 기능 | 판정 기준 |
 | --- | --- | --- |
-| 1 | **장면별 배경 소스** — `bg_type` / `bg_query` / `bg_image` | Pexels 실사 클립이 장면 배경으로 깔리고, 한글 자막이 읽힌다. 키가 없거나 결과가 없으면 **렌더가 실패하지 않고** 폴백한다 |
+| 1 | **장면별 배경 소스** — `bg_type` / `bg_query` / `bg_image` | **Pixabay(1순위)·Pexels(2순위)** 실사 클립이 장면 배경으로 깔리고, 한글 자막이 읽힌다. 키가 없거나 결과가 없으면 **렌더가 실패하지 않고** 폴백한다 |
 | 2 | **무음 컷 + 자연스러운 전환** | `edge-tts` 음성 앞뒤 무음이 잘려 장면 사이 죽은 공백이 사라지고, `xfade` 0.3초 전환이 옵션으로 동작한다 |
 | 3 | **100% 하위 호환** | 기존 `scripts/*.json` 3개가 **파일 수정 없이** 지금과 같은 결과로 렌더된다 |
 | 4 | **선택적 BGM 믹싱** | `bgm` 지정 시 음성 대비 낮은 볼륨(기본 −22dB)으로 전 구간에 한 번만 믹싱된다 |
@@ -34,7 +34,7 @@ V2는 그 배경을 **무료 실사 영상 클립** 또는 **천천히 움직이
 ### 0.3 비목표 (이번에 하지 않는다)
 
 - 영상 생성 AI(제미나이·Sora 등) 사용 — 크레딧·비용 발생, 0원 원칙 위반
-- 유료 스톡(Pexels 외), 유료 TTS, 유료 BGM 구독
+- 유료 스톡(Pixabay·Pexels 외), 유료 TTS, 유료 BGM 구독
 - 자동 유튜브 업로드 — 인증·정책 문제로 계속 범위 밖
 - `.github/workflows/render-shorts.yml` **수정** — 필요한 변경은 부록 B에 "사용자가 직접 적용할 diff"로만 적는다
 - `scripts/*.json` 대본 내용 수정 — 대본은 사람이 쓴 콘텐츠다
@@ -50,6 +50,8 @@ V2는 그 배경을 **무료 실사 영상 클립** 또는 **천천히 움직이
    → 실사 클립 배경, 1080×1920·30fps·총 길이 = sum(장면초), 자막 가독 확보
 ④ python3 render.py tests/fixtures/v2-none.json (구 V1 스키마 사본)
    → ①과 동일 결과
+⑤ PIXABAY_API_KEY=... python3 render.py tests/fixtures/v2-pixabay.json
+   → Pixabay 클립 배경, 1080×1920, meta.txt 에 'Pixabay' 출처
 ```
 
 ---
@@ -92,10 +94,13 @@ write_meta()      dist/{slug}-meta.txt
 
 ### 1.4 확인된 저장소 사실
 
-- `requirements.txt` = `edge-tts>=7.0.0`, `pillow>=10.0.0` (HTTP 클라이언트 없음 → **`requests` 추가 필요**)
+- `requirements.txt` = `edge-tts>=7.0.0`, `pillow>=10.0.0`, `requests>=2.31.0` (v1.1 구현에서 `requests` 추가 완료)
+- **v1.1 구현 완료 상태**(커밋 `76274e3`~`fa6a09e`): `render.py` 1,234줄, `resolve_bg()`·`download()`·`make_bg_clip()`·`compose_scene()`·`join_scenes()`·`mix_bgm()`·`draw_overlay()` 모두 들어 있다. 실사 배경 프로바이더는 **Pexels 하나뿐**(`fetch_pexels()`, `PEXELS_SEARCH`)
 - 워크플로는 `scripts/*.json` push 트리거 + `workflow_dispatch(script_path)`
+- **워크플로 `env:` 에 API 키가 하나도 없다** (2026-12-07 로그 `47741599119` 확인). 따라서 Secret 을 등록해도 이 한 줄을 넣기 전에는 `render.py` 가 키를 보지 못한다(부록 B)
 - push 트리거에는 `inputs`가 없어 `ENV SCRIPT_PATH=${{ inputs.script_path || 'scripts/sample-hometown-tax.json' }}` → **항상 샘플이 렌더된다** (부록 B에서만 다룸)
 - Pickle GitHub App에는 `workflows` 권한이 없어 워크플로 파일은 **사용자가 직접** 올려야 한다 (V2에서도 동일)
+- Pickle GitHub App은 **Actions 시크릿 API 에도 403** 이다(`Resource not accessible by integration`). `gh secret set` 이 실패하면 실패로 끝내지 말고, 부록 B 의 링크로 사용자에게 넘긴다
 
 ---
 
@@ -137,9 +142,11 @@ dist/{slug}.mp4  (1080×1920 · 30fps · H.264 yuv420p · AAC 48k · faststart)
 | `bgm_volume_db` | float | `-22` | 음성 대비 BGM 볼륨 |
 | `bg_overlay` | float | `0.45` | 전면 스크림 알파(0~0.8) |
 | `bg_fallback` | `"ken_burns"` \| `"solid"` | `"ken_burns"` | 실사 배경 실패 시 폴백(이미지가 있을 때만 ken_burns) |
+| `bg_provider` | `"pixabay"` \| `"pexels"` | 없음(자동) | 실사 배경 프로바이더 고정. 없으면 환경변수 키 유무로 자동 선택(§4.10.2) |
 
-> **"V2 대본"의 정의**: `scenes[]` 중 **한 장면이라도** `bg_type` / `bg_query` / `bg_image` / `bg_video_url` 중 하나를 가진 대본.
-> 아무 장면도 안 가지면 **완전한 V1**로 취급하고 §6.1의 레거시 경로만 탄다(코드 경로 자체가 다르다).
+> **"V2 대본"의 정의**: `scenes[]` 중 **한 장면이라도** `bg_type` / `bg_query` / `bg_image` / `bg_video_url` / `bg_image_query` / `bg_pixabay_id` 중 하나를 가진 대본.
+> 아무 장면도 안 가지고 `bg_provider`만 있으면 **완전한 V1**로 취급하고 §6.1의 레거시 경로만 탄다(코드 경로 자체가 다르다).
+> 구현 시 `BG_SCENE_KEYS` 상수에 `bg_image_query`, `bg_pixabay_id` 를 추가한다.
 
 ### 3.2 장면(scene) 신규 키 — 전부 선택
 
@@ -150,6 +157,8 @@ dist/{slug}.mp4  (1080×1920 · 30fps · H.264 yuv420p · AAC 48k · faststart)
 | `bg_image` | str | 저장소 상대 경로 또는 `https://` URL. ken_burns·stock 폴백 공용 |
 | `bg_video_url` | str | Pexels 클립 파일 URL 직접 고정(재현용). 있으면 API 검색 생략 |
 | `bg_pexels_id` | int | 검색 결과 중 이 id 우선(best-effort, 없으면 무시) |
+| `bg_pixabay_id` | int | Pixabay 검색 결과 중 이 id 우선(best-effort, 없으면 무시) |
+| `bg_image_query` | str | 켄번즈 이미지를 **검색**으로 찾을 때의 Pixabay 검색어(영문). `bg_image` 가 없을 때만 쓰인다(§4.10.5) |
 | `bg_start` | float | 클립 in-point(초). 기본 0 |
 | `bg_speed` | float | 재생 배속 0.5~2.0. 기본 1.0 |
 | `bg_zoom` | `"in"` \| `"out"` \| `"pan_left"` \| `"pan_right"` | ken_burns 모션. 기본 `"in"` |
@@ -203,10 +212,14 @@ dist/{slug}.mp4  (1080×1920 · 30fps · H.264 yuv420p · AAC 48k · faststart)
 | `bg_type` 없음 + `bg_query` 있음 | `stock_video` |
 | `bg_type` 없음 + `bg_image`만 있음 | `ken_burns` |
 | `bg_type` 없음 + 둘 다 없음 | `solid` |
-| `bg_type: stock_video` + `PEXELS_API_KEY` 없음 | `bg_image` 있으면 `ken_burns` → 없으면 `solid` |
+| `bg_type: stock_video` + `PIXABAY_API_KEY` 있음 | **Pixabay 검색(1순위)**. 실패 시 아래 폴백 |
+| `bg_type: stock_video` + Pixabay 키 없음 + `PEXELS_API_KEY` 있음 | Pexels 검색(2순위). 실패 시 아래 폴백 |
+| `bg_type: stock_video` + 두 키 모두 없음 | `bg_image` 있으면 `ken_burns` → 없으면 `solid` |
+| `bg_provider` 명시(`pixabay`/`pexels`) | 그 프로바이더만 시도. 그 키가 없으면 폴백(다른 프로바이더로 대신 가지 않는다 — 재현성) |
+| `bg_type: ken_burns` + `bg_image` 없음 + `bg_image_query` 또는 `bg_query` 있음 | Pixabay Images 검색(§4.10.5) → 실패 시 `solid` |
 | `bg_type: stock_video` + 검색 결과 0건 | 위와 동일 폴백 |
 | `bg_type: stock_video` + 다운로드 실패/429 | 위와 동일 폴백 (경고 1줄) |
-| `bg_type: ken_burns` + `bg_image` 없음 | `solid` |
+| `bg_type: ken_burns` + `bg_image` 없음 + 검색어도 없음 | `solid` |
 | `bg_type: ken_burns` + 이미지 로드 실패 | `solid` |
 | `bg_type: solid` | 지금과 **완전히 같은** 카드 (레거시 `draw_frame`) |
 
@@ -254,7 +267,11 @@ def resolve_bg(scene: dict, work: Path, idx: int) -> BgPlan: ...
 `resolve_bg()`는 **예외를 던지지 않는다.** 모든 실패는 로그 1줄 + 폴백 plan 반환.
 렌더 전체를 죽이는 것은 지금과 같이 "대본·폰트·TTS" 문제뿐이다.
 
-### 4.3 `stock_video` — Pexels Videos API
+### 4.3 `stock_video` — Pexels Videos API (2순위)
+
+> **주의(v1.2)**: `PIXABAY_API_KEY` 가 있으면 Pixabay가 1순위로 먼저 쓰이고, 이 절은 **2순위 경로**다.
+> 프로바이더 선택은 §4.10.2, Pixabay 계약은 §4.10.1 을 본다. 이 절의 규칙(다운로드·캐시·in-point·폴백)은
+> Pixabay 에도 **그대로 적용**되며, 렌디션·후보 선택 방식만 달라진다(§4.10.3).
 
 #### 4.3.1 API 계약 (2026-12 확인)
 
@@ -521,6 +538,165 @@ ffmpeg -y -loglevel error -i joined.mp4 -i bgm.mp3 -filter_complex "
 | 컨테이너 | `-movflags +faststart` |
 | 검증 | `duration(out)` ± 0.6초 이내, `ffprobe` 해상도 1080×1920 확인 |
 
+### 4.10 Pixabay 프로바이더 (v1.2 신규 — 실사 배경 1순위)
+
+Pexels는 **신규 API 키 발급이 중단**된 상태(2026-12 사용자 확인)라, 새로 시작하는 저장소는 실사 배경을 켤 수 없다.
+Pixabay 무료 API는 **키 하나로 영상·이미지 검색이 모두** 되고, **세로(9:16) 원본 클립도 있다**(측정: 부록 C).
+그래서 `stock_video` 의 **1순위 프로바이더를 Pixabay**로 두고, Pexels는 이미 키가 있는 경우를 위해 2순위로 남긴다.
+
+설계 원칙(기존과 동일):
+
+- 새 코드는 **`resolve_bg()` 안쪽에서만** 분기한다. Pixabay 클립도 결국 "로컬 mp4 파일"이라서
+  `BgPlan(kind="stock_video", video=<로컬경로>)` 하나로 기존 경로에 합류한다.
+  → **`make_bg_clip()`·`compose_scene()`·`join_scenes()`·`concat()` 은 한 줄도 바꾸지 않는다.**
+- 키가 없거나 실패하면 기존 폴백 체인(`ken_burns` → `solid`) 그대로.
+- 키는 절대 로그·커밋·아티팩트·meta.txt 에 남기지 않는다(**공개 저장소 → Actions 로그도 공개다**).
+
+#### 4.10.1 API 계약 (2026-12-07 실제 호출로 확인)
+
+**영상 검색**
+
+```
+GET https://pixabay.com/api/videos/
+쿼리: key(필수) · q · per_page=10 · safesearch=true · min_height=1080 · lang=en · order=popular · page=1
+헤더: 없음  ← Pexels와 달리 Authorization 헤더가 아니라 **쿼리 파라미터 key** 다
+```
+
+- **`orientation` 파라미터가 없다**(공식 문서 파라미터 목록에 없음). 세로 선택은 **응답을 클라이언트에서 정렬**해서만 한다(§4.10.3).
+- 응답: `{total, totalHits, hits: [...]}`
+  `hits[]` = `{id, pageURL, type, tags, duration(초), videos{large,medium,small,tiny}, views, downloads, user, user_id}`
+- `videos.<렌디션>` = `{url, width, height, size(바이트), thumbnail}`
+  → `url` 이 비었거나 `size` 가 0 인 렌디션이 있다고 문서에 명시되어 있으므로 **반드시 검사**한다.
+- `totalHits` 는 **최대 500** 으로 잘린다(더 깊은 페이징은 의미 없음).
+- 쿼터: **키당 60초에 100회**. 헤더 `X-RateLimit-Limit` / `X-RateLimit-Remaining` / `X-RateLimit-Reset`(측정: `Limit: 100`).
+- 문서 요구사항: **검색 결과를 24시간 캐시**할 것 · **대량 자동 다운로드 금지** · 결과를 보여줄 때 **출처(Pixabay)를 표시**할 것.
+
+**이미지 검색**
+
+```
+GET https://pixabay.com/api/
+쿼리: key(필수) · q · image_type=photo · orientation=vertical · per_page=10 · safesearch=true · min_width=1080 · lang=en
+```
+
+- 이미지 API에는 **`orientation` 이 있다**(`all|horizontal|vertical`). 영상과 달리 세로를 서버에서 고를 수 있다.
+- 응답 `hits[]` = `{id, pageURL, largeImageURL(긴 변 1280), webformatURL(긴 변 640), fullHDURL?, imageURL?, imageWidth, imageHeight, user}`
+- `fullHDURL`·`imageURL` 은 **API 전체 권한이 승인된 계정에만** 온다(측정: 이 계정은 두 필드 모두 `null`).
+  → 기대 해상도는 **긴 변 1280** 이다(§4.10.5 의 한계 참고).
+
+#### 4.10.2 프로바이더 선택 (결정적)
+
+```python
+def stock_provider(scene: dict, script: dict) -> str | None:
+    # 1) 대본이 명시하면 그것(장면 > 최상위)
+    for src in (scene, script):
+        p = str(src.get("bg_provider") or "").strip().lower()
+        if p in ("pixabay", "pexels"):
+            return p
+    # 2) PIXABAY_API_KEY 가 있으면 Pixabay (계획 규칙)
+    if os.environ.get("PIXABAY_API_KEY", "").strip():
+        return "pixabay"
+    # 3) PEXELS_API_KEY 만 있으면 Pexels (기존과 동일)
+    if os.environ.get("PEXELS_API_KEY", "").strip():
+        return "pexels"
+    return None                     # 폴백 체인
+```
+
+- 선택 결과를 로그 1줄 남긴다: `[bg] s1 프로바이더 pixabay (PIXABAY_API_KEY)`.
+- `bg_provider` 를 명시했는데 그 키가 없으면 **다른 프로바이더로 대신 가지 않는다**(같은 파일로 같은 영상이 나와야 재현성이 있다). 로그 `[bg] s1 bg_provider=pexels 인데 PEXELS_API_KEY 없음 → 폴백`.
+- `_stock_plan()` 은 프로바이더 이름만 받아 `fetch_pixabay_videos()` / `fetch_pexels()` 로 넘긴다. Pexels 쪽 코드는 그대로 둔다.
+- **전달 경로**: 최상위 `bg_provider` 는 `render_v2()` 가 한 번 계산해 `resolve_bg(..., provider=…)` 로 넘긴다. 장면 키는 `resolve_bg()` 안에서 다시 한 번 우선 적용한다(`stock_provider(scene, {})`). `resolve_bg()` 시그니처는 `provider: str | None = None` **키워드 인자만** 늘린다(기존 호출부 호환).
+
+#### 4.10.3 후보·렌디션 선택 (결정적, 측정 근거 있음)
+
+```python
+def pick_rendition(hit: dict, max_mb: int = STOCK_MAX_MB, need=(W, H)) -> tuple[str, dict] | None:
+    """hit 하나에서 받을 렌디션을 고른다. 40MB 넘는 것만 있으면 None(이 hit 은 버린다)."""
+    rends = [(n, r) for n, r in (hit.get("videos") or {}).items()
+             if r.get("url") and r.get("width") and r.get("height")
+             and 0 < (r.get("size") or 0) <= max_mb * 1048576]
+    if not rends:
+        return None
+    native = [(n, r) for n, r in rends
+              if r["width"] >= need[0] and r["height"] >= need[1]]     # 크롭·확대 없이 1080x1920 이 나오는 것
+    if native:
+        return min(native, key=lambda x: ((x[1].get("size") or 0), x[1]["height"], x[0]))
+    return max(rends, key=lambda x: (x[1]["height"], (x[1].get("size") or 0)))
+```
+
+- **`need` 판정 이유(구현 중 확인)**: 세로 소스는 스케일만 하면 되지만, 가로 소스는 9:16 크롭 후 남는 영역이 `0.5625×h × h` 이다.
+  따라서 가로 소스는 **h ≥ 1920** 이어야 네이티브다.
+  - 가로 4K(`3840×2160`) → 크롭 영역 `1215×2160` → 1080×1920 으로 **축소** = 선명
+  - 가로 FHD(`1920×1080`) → 크롭 영역 `607×1080` → **1.78배 확대** = 흐림
+  - 세로(`1080×1920`) → 그대로 = 완벽
+- 그래서 렌디션을 "medium 또는 small"로 고정하지 않고 **`large`(4K)도 후보**로 둔다.
+  측정: 같은 클립에서 `large` 4K 13.2MB vs `medium` 2560×1440 7.1MB 로 차이가 작고, 4K `large` 가 40MB 이하인 경우가 흔하다(부록 C).
+  ※ `large` 가 모두 40MB 를 넘는 장편(60초·150MB급)은 자동으로 다음 렌디션/hit 으로 넘어간다.
+- **hit 정렬**(앞에서부터 첫 성공 채택, 결정적):
+  `(네이티브 가능 여부, 세로 여부, 렌디션 size, id)` 오름차순. 네이티브·세로가 앞이다.
+  - 세로 우선 이유: 가로 소스는 크롭으로 화면 폭의 31.6% 만 쓰지만, 세로 소스는 전부 쓴다.
+- `bg_pixabay_id` 가 있으면 해당 id hit 을 맨 앞으로(안정 정렬), 없으면 무시.
+- `used_ids`(이미 쓴 id)는 **Pexels와 공유**한다 — 같은 클립이 두 장면에 반복되지 않게.
+- 결과 0건이면 `min_height` **없이 1회 재검색**하고 `[bg] s2 결과 0 → min_height 없이 재검색` 로그를 남긴다.
+- **측정된 현실**: 일반 주제 쿼리(`seoul city night`, `korean food`, `office desk`, `stadium crowd`, `money calculator`)의 `per_page=10` 중 세로는 **0~1건**이었다.
+  `vertical` 을 검색어에 붙여도 늘지 않았다. 즉 **가로 소스 크롭이 정상 경로**다(계획 규칙과 동일). 그래서 4K 렌디션 선호가 실제 화질을 좌우한다.
+
+#### 4.10.4 클립 → 장면 배경 (ffmpeg)
+
+`make_bg_clip()` 을 **그대로 재사용**한다. Pixabay mp4 도 로컬 파일이고, 현재 필터가 이미 계획 규칙 그대로다:
+
+```
+[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,setpts=PTS/{bg_speed},fps=30
+```
+
+- Pixabay 클립에는 **aac 원음이 들어 있다**(측정). `-an` 으로 반드시 버린다(이미 그렇게 되어 있음).
+- `bg_start`(in-point)는 기존 `seed` 자르기 경로가 그대로 처리한다(§4.3.4 의 `-ss`+`-stream_loop` 함정 포함).
+- `bg_fit: "blur"` 도 기존 분기를 그대로 쓴다.
+- 검증(로컬 ffmpeg 9.0.2): 세로 `1080×1920` 클립 → **4.000초·120프레임·1080×1920**, 가로 `1920×1080` 클립 → 같은 필터로 **4.000초·1080×1920**, `blur` 경로도 4.000초·1080×1920.
+
+#### 4.10.5 Pixabay Images API — ken_burns 이미지 소스
+
+`bg_type: ken_burns` 인데 `bg_image` 가 없을 때, **검색어로 이미지를 찾아 켄번즈**로 쓴다.
+(Pexels 이미지 API 는 쓰지 않는다 — 이 저장소는 영상만 Pexels를 썼다.)
+
+```
+이미지 우선순위: bg_image(직접 지정) > bg_image_query(신규) > bg_query(이미 있으면 재사용)
+```
+
+- 요청: `image_type=photo`, `orientation=vertical`, `per_page=10`, `safesearch=true`, `min_width=1080`, `lang=en`.
+- URL 선택: `fullHDURL` 있으면 그것, 없으면 `largeImageURL`. **`webformatURL`(640)은 쓰지 않는다**(확대가 너무 심하다).
+- 다운로드: 기존 `download(ref, work/"bg"/f"img_{idx:02d}.jpg", max_mb=12, idx=idx)` 재사용 → `BgPlan("ken_burns", image=..., credit=...)`.
+- 폴백 체인에도 연결: `stock_video` 실패 → `bg_fallback="ken_burns"` → `bg_image` 는 없지만 `bg_image_query`/`bg_query` 가 있으면 **이미지 검색 1회** → 그것도 실패하면 `solid`.
+- 한계(측정): 승인 전 계정은 긴 변 **1280px** 이 최대다. 1080×1920 출력에 켄번즈(2160×3840 선확대)를 걸면 2~3배 확대가 들어간다.
+  → **영상보다 화질이 낮다.** 영상을 못 구했을 때의 대안으로만 쓴다.
+- `SHORTS_NO_STOCK=1` / `--no-stock` 이면 **이미지 검색도 하지 않는다**(오프라인 재현 보장).
+- 이미지 URL 은 서명된 `pixabay.com/get/…_1280.jpg` 이고 24시간 유효하다 → 받아서 쓰고 **저장소에 영구 보관하지 않는다**(`build/` 는 휘발성).
+
+#### 4.10.6 캐시·쿼터·키 보호
+
+- **검색 응답 캐시**: `build/_pixabay/{sha1(endpoint|params without key)[:16]}.json`.
+  같은 job 안에서 같은 쿼리가 두 번 나오면 재요청하지 않는다(문서의 24시간 캐시 요구를 job 단위로 만족; `build/` 는 커밋되지 않는다).
+- **다운로드 캐시**: 기존 `download()` 의 `build/_stock` sha1 캐시를 그대로 쓴다(Pixabay CDN URL 도 동일 로직).
+- 쿼터: 대본 1편 = 검색 ≤ 장면수 + 재검색 ≤ 장면수 → **최대 10~12회**. 키당 100회/60초 안에 여유롭다.
+  응답 헤더 `X-RateLimit-Remaining` 을 `[bg]` 로그에 남긴다(Pexels 와 같은 형식).
+- **키 보호(공개 저장소 필수)**:
+  1. 키는 `params={"key": key, ...}` 로만 넘긴다 — **URL 문자열을 직접 조립하지 않는다**.
+  2. 예외 로그에 **`str(exc)` 를 쓰지 않는다**. `requests` 예외 메시지에는 **키가 든 전체 URL** 이 들어간다. `type(exc).__name__` 만 남긴다(기존 Pexels 경로와 같은 방식).
+  3. `params`·URL 을 `log()`·아티팩트·`meta.txt` 에 절대 넣지 않는다.
+  4. 상태 로그는 `[bg] s2 Pixabay 429 → 폴백` 처럼 **숫자만**.
+
+#### 4.10.7 폴백 요약
+
+| 상황 | 동작 | 로그 |
+| --- | --- | --- |
+| 두 키 모두 없음 | 장면별 폴백(ken_burns → solid) | `[bg] s1 API 키 없음 → 폴백` |
+| 429 / 401 / 400(키 오류) | 즉시 폴백, **재시도 없음** | `[bg] s2 Pixabay 429 → 폴백` |
+| 결과 0건 | `min_height` 없이 1회 재검색 → 폴백 | `[bg] s2 '…' 결과 0 → 폴백` |
+| 렌디션 전부 40MB 초과 | 이 hit 을 버리고 다음 hit | `[bg] s2 40MB 초과 → 다음 후보` |
+| 다운로드·디코드 실패 | 폴백 | 기존 `download()` 로그 그대로 |
+| `bg_image_query` 결과 0 | `solid` | `[bg] s3 이미지 검색 결과 0 → solid` |
+
+원칙은 §7 과 같다: **배경은 장식, 음성·자막은 본체.** Pixabay 때문에 렌더가 실패해서는 안 된다.
+
 ---
 
 ## 5. 코드 구조
@@ -530,6 +706,7 @@ ffmpeg -y -loglevel error -i joined.mp4 -i bgm.mp3 -filter_complex "
 ```
 # ---------------------------------------------------------------- 기본 설정   (기존)
 W,H,FPS,PAD_SEC ...  +  SCRIM_* 상수, BGM 기본값
++ PIXABAY_VIDEOS, PIXABAY_IMAGES (검색 URL)   # v1.2
 
 # ---------------------------------------------------------------- 유틸        (기존)
 run(), log(), find_font(), font(), wrap(), fit_block(), line_h()
@@ -541,6 +718,12 @@ _vgrad(), make_background()                      (기존, V1·solid 전용)
 + resolve_bg(scene, work, idx, used_ids) -> BgPlan
 + fetch_pexels(query, used_ids) -> dict|None     # requests, 429/타임아웃 방어
 + download(url, dest, max_mb) -> bool
+# --- v1.2 Pixabay (§4.10) — 함수만 추가하고 기존 함수는 바꾸지 않는다
++ stock_provider(scene, script) -> str|None              # "pixabay"|"pexels"|None
++ fetch_pixabay_videos(query, used_ids, idx, prefer_id) -> (hit, name, rend)|None
++ pick_rendition(hit, max_mb, need) -> (name, rend)|None
++ fetch_pixabay_image(query, work, idx) -> Path|None      # ken_burns 이미지 검색
++ _pixabay_json(endpoint, params) -> dict|None            # 응답 캐시 + 키 로그 금지
 
 # ---------------------------------------------------------------- 프레임      (기존 + 분리)
 + draw_text_layers(img, scene, idx, total, footer)   # 기존 draw_frame의 3)~5)
@@ -588,9 +771,13 @@ V2에서 배경을 쓴 경우 `[배경 출처]` 블록을 추가한다(§9).
 ```
 [배경 출처]
 1. Pexels · Joey Farina · https://www.pexels.com/video/2499611/
-2. assets/images/stadium.jpg (사용자 제공)
-3. 단색 카드
+2. Pixabay · Eartvideos · https://pixabay.com/videos/id-150957/
+3. assets/images/stadium.jpg (사용자 제공)
+4. 단색 카드
 ```
+
+- 출처 문구는 `BgPlan.credit` 에서 온다. `bg_video_url` 을 직접 줬을 때는 URL 에 `pixabay.com` 이 있으면 `Pixabay · <url>`, `pexels.com` 이면 `Pexels · <url>`, 둘 다 아니면 URL 그대로.
+- `write_meta()` 의 안내 문구를 확장한다: 지금은 `Pexels` 로 시작하는 credit 이 있을 때만 `※ … '영상: Pexels'` 를 붙이는데, **`Pixabay` 로 시작하는 credit 에도 같은 줄(`'영상: Pixabay'`)** 을 붙인다(§4.10.1 의 출처 표시 요구).
 
 ---
 
@@ -627,6 +814,12 @@ V2에서 배경을 쓴 경우 `[배경 출처]` 블록을 추가한다(§9).
 | 파일 40MB 초과 | 중단, 폴백 | `[bg] s2 40MB 초과 → 폴백` |
 | 클립 디코드 실패 | 폴백 | `[bg] s2 디코드 실패 → 폴백` |
 | `bg_image` 없음/깨짐 | solid | `[bg] s3 이미지 없음 → solid` |
+| **Pixabay** 키 없음 | 폴백(ken_burns → solid) | `[bg] s1 API 키 없음 → 폴백` |
+| **Pixabay** 검색 0건 | `min_height` 없이 1회 재검색 → 폴백 | `[bg] s2 'xxx' 결과 0 → 폴백` |
+| **Pixabay** 429 / 401 / 400(키 오류) | 즉시 폴백, **재시도 없음** | `[bg] s2 Pixabay 429 → 폴백` |
+| **Pixabay** 렌디션 전부 40MB 초과 | 이 hit 버리고 다음 후보 | `[bg] s2 40MB 초과 → 다음 후보` |
+| **Pixabay** 이미지 검색 0건 | solid | `[bg] s3 이미지 검색 결과 0 → solid` |
+| `bg_provider` 명시했는데 그 키 없음 | 다른 프로바이더로 안 가고 폴백 | `[bg] s1 bg_provider=pexels 인데 키 없음 → 폴백` |
 | `trim_silence` 결과 < 0.3초 | 원본 사용 | `[tts] s2 무음컷 결과 이상 → 원본` |
 | `bgm` 파일 없음 | 음성만 | `[bgm] 파일 없음: ...` |
 | BGM 믹싱 실패 | BGM 없이 재시도 | `[bgm] 믹싱 실패 → BGM 없이` |
@@ -640,24 +833,31 @@ V2에서 배경을 쓴 경우 `[배경 출처]` 블록을 추가한다(§9).
 
 | 항목 | 값 |
 | --- | --- |
-| 금액 | **0원** (Pexels 무료 API, edge-tts 무료, GitHub Actions 퍼블릭 저장소 무료) |
+| 금액 | **0원** (Pixabay 무료 API · Pexels 무료 API · edge-tts 무료 · GitHub Actions 퍼블릭 저장소 무료) |
 | Pexels 쿼터 | 200회/시간 · 20,000회/월. 1편당 5~6회 → 월 3,000편 상당 |
-| 러너 시간 | 45초 영상 기준 약 2~4분(다운로드 20~40초 + 인코딩 60~120초) |
+| Pixabay 쿼터 | **키당 100회/60초**(IP 아님). `totalHits` 상한 500. 1편당 10~12회 → 같은 순간에 8~10편까지 안전 |
+| 러너 시간 | 45초 영상 기준 약 2~4분(다운로드 20~40초 + 인코딩 60~120초). 4K 클립을 고르면 다운로드가 10~30초 더 늘어난다 |
 | 아티팩트 | 10~25MB (기존 1.8MB → 배경 때문에 증가) |
-| 디스크 | `build/_stock` 캐시 최대 수십 MB, job 종료 시 소멸 |
+| 다운로드량 | 클립 1개 3~40MB(4K `large` 포함). 5장면 상한 200MB. Actions 퍼블릭 러너에서 문제 없는 수준 |
+| 디스크 | `build/_stock` 다운로드 캐시 + `build/_pixabay` 검색 캐시, job 종료 시 소멸 |
 
 ---
 
 ## 9. 라이선스·출처
 
 Pexels 가이드라인(2026-12 확인): 콘텐츠는 무료 사용 가능하나 **API 사용 시 Pexels 링크를 눈에 띄게 표시**하고
-가능하면 촬영자를 크레딧한다. 따라서:
+가능하면 촬영자를 크레딧한다. Pixabay 도 API 문서에서 **"검색 결과를 보여줄 때 출처를 표시"** 를 요구한다(콘텐츠 라이선스 자체는 출처 표시를 강제하지 않지만, API 사용 조건이 그렇다). 따라서:
 
-1. `dist/{slug}-meta.txt`에 `[배경 출처]` 블록을 **자동 생성**(§5.2). 각 항목에 `Pexels · 촬영자 · 영상 URL`.
-2. `README.md`의 대본 작성 절에 "실사 배경을 쓰면 설명란 끝에 `영상: Pexels` 한 줄을 넣으세요" 안내 추가.
+1. `dist/{slug}-meta.txt`에 `[배경 출처]` 블록을 **자동 생성**(§5.2). 각 항목에 `Pixabay · 촬영자 · 영상 URL` / `Pexels · 촬영자 · 영상 URL`.
+2. `README.md`의 대본 작성 절에 "실사 배경을 쓰면 설명란 끝에 `영상: Pixabay`(또는 `영상: Pexels`) 한 줄을 넣으세요" 안내 추가.
 3. 업로드용 `description`을 자동 수정하지는 않는다(사람이 쓴 문장 보존). 대신 meta.txt를 보고 붙이도록 안내.
 4. 저장소에 넣는 BGM·이미지는 **CC0/퍼블릭도메인 또는 직접 촬영**만. `assets/bgm/README.md`에 파일명·출처·라이선스를 적는다.
 5. Pexels 콘텐츠를 그대로 재판매하거나 Pexels 기능을 복제하는 앱을 만들지 않는다(현 용도는 영상 배경 → 문제 없음).
+6. **Pixabay 추가 조건**(API 문서·Content License 확인):
+   - 검색 응답을 **24시간 캐시**할 것 → §4.10.6 의 job 단위 캐시로 충족(같은 쿼리를 반복 호출하지 않는다).
+   - **시스템적 대량 다운로드 금지** → 1편당 클립 5~6개만 받는다. 대본을 수백 편 돌리는 배치는 서버 부담이 되므로 먼저 사용자와 의논한다.
+   - 이미지 URL 의 **영구 핫링크 금지** → 받아서 `build/` 에만 두고 결과 영상으로만 쓴다(저장소에 남기지 않는다).
+   - Content License: 무료 사용·수정 가능, **"독립 배포(standalone)" 판매 금지**, 상표·로고가 걸린 상업적 상품 사용 금지. 현 용도(변형된 영상 배경)는 허용 범위다.
 
 ---
 
@@ -671,6 +871,8 @@ Pexels 가이드라인(2026-12 확인): 콘텐츠는 무료 사용 가능하나 
 | `v2-none.json` | V2 최상위 키만 있고 bg 없음 → V1과 동일해야 함 |
 | `v2-kenburns.json` | 2장면, `bg_image` 로컬 PNG 2개 |
 | `v2-stock.json` | 2장면, `bg_query` (네트워크 필요) |
+| `v2-pixabay.json` | 2장면, `bg_query` 만 (Pixabay 1순위 확인용, 네트워크 필요) |
+| `v2-pixabay-image.json` | 1장면 `bg_type: ken_burns` + `bg_image_query` (이미지 검색 폴백 확인용) |
 | `v2-mixed.json` | solid / ken_burns / stock / 폴백유도(엉터리 query) 4장면 |
 | `assets/*.png` | 테스트 이미지 2장: 1440×2560 세로 1장 + 2560×1440 가로 1장(`bg_fit: blur` 확인용). Pillow로 생성, 100KB 이하 |
 | `assets/bgm-tone.mp3` | 8초 사인파 테스트 BGM(직접 생성, 저작권 없음) |
@@ -698,6 +900,15 @@ SHORTS_NO_STOCK=1 python3 render.py tests/fixtures/v2-mixed.json
 # 3) V2, 실사 배경
 PEXELS_API_KEY=xxxx python3 render.py tests/fixtures/v2-stock.json
 
+# 3-1) Pixabay 실사 배경 (1순위)
+PIXABAY_API_KEY=xxxx python3 render.py tests/fixtures/v2-pixabay.json
+
+# 3-2) Pixabay 이미지 검색 → ken_burns
+PIXABAY_API_KEY=xxxx python3 render.py tests/fixtures/v2-pixabay-image.json
+
+# 3-3) 키가 있을 때 오프라인 재현 (Pixabay 검색도 건너뛰는지)
+SHORTS_NO_STOCK=1 PIXABAY_API_KEY=xxxx python3 render.py tests/fixtures/v2-pixabay.json
+
 # 4) 산출물 규격
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,codec_name \
   -show_entries format=duration -of default=noprint_wrappers=1 dist/v2-stock.mp4
@@ -711,6 +922,10 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 | `v2-none` | V1과 완전 동일(위와 같은 기준) |
 | `v2-mixed` (no stock) | 종료코드 0, 4장면 모두 렌더, solid 장면은 V1과 동일 화면 |
 | `v2-stock` | 배경이 단색이 아님(프레임 평균 분산 > 임계), 자막 영역 명암비 확보 |
+| `v2-pixabay` | `[bg] sN stock … pixabay:<id>` 로그, 배경이 단색이 아님, 1080×1920·30fps, `meta.txt` 에 `Pixabay · … ` 출처와 `'영상: Pixabay'` 안내 |
+| `v2-pixabay` (no-stock) | 종료코드 0, 전 장면 폴백, 네트워크 요청 0회 |
+| `v2-pixabay-image` | `[bg] s1 폴백 → ken_burns` 또는 이미지 검색 로그, "이미지 없음 → solid" 가 아니어야 함 |
+| 키 노출 | `gh run view <id> --log` 에 Pixabay 키 문자열이 **없어야** 함(`grep -c` 로 0) |
 | 전환 | 총 길이 = `sum(sec)`, 오차 ±0.1초 |
 | 무음컷 | 컷 전후 길이 차 > 0.3초, 문장 사이 호흡 유지(수동 청취 1회) |
 | BGM | 음성 구간 RMS가 BGM 추가 후에도 −1dB 이내 |
@@ -718,6 +933,7 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 ### 10.4 `SHORTS_NO_STOCK` 환경변수
 
 테스트·오프라인 재현용 스위치. `1`이면 `resolve_bg()`가 stock을 시도하지 않고 폴백으로 직행한다.
+**Pixabay 영상·이미지 검색도 하지 않는다**(v1.2).
 `--no-stock` CLI 플래그도 같은 역할로 제공한다(우선순위: 플래그 > 환경변수 > 대본).
 
 ---
@@ -736,6 +952,8 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 | 6 | `mix_bgm()` | `feat: 선택적 BGM 믹싱(-22dB)` |
 | 7 | `write_meta()` 배경 출처 + README 갱신 | `docs: V2 배경·BGM 사용법과 출처 표기 안내` |
 | 8 | `tests/fixtures/*`, 테스트 명령 문서화 | `test: V1 회귀·V2 폴백 픽스처 추가` |
+| 9 | **Pixabay 프로바이더**(§4.10): `stock_provider()` · `fetch_pixabay_videos()` · `pick_rendition()` · `fetch_pixabay_image()` · `_pixabay_json()` · 메타 출처 | `feat: Pixabay 실사 배경 지원(PIXABAY_API_KEY)` |
+| 10 | `tests/fixtures/v2-pixabay*.json` + README 키 표 갱신 | `test: Pixabay 픽스처와 키 안내 추가` |
 
 `requirements.txt`는 4단계 커밋에 함께 넣는다(`requests>=2.31.0`).
 
@@ -747,6 +965,10 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 - [ ] 기존 3개 대본(`2026-mama-dooly`, `2026-youtube-korea-end`, `sample-hometown-tax`)이 **파일 수정 없이** 렌더된다
 - [ ] `PEXELS_API_KEY` 없이 V2 대본이 완주한다(폴백)
 - [ ] `PEXELS_API_KEY` 있으면 실사 클립 배경이 나오고 `[배경 출처]`가 meta.txt에 남는다
+- [ ] **`PIXABAY_API_KEY` 있으면 Pixabay 클립이 배경으로 나오고 meta.txt 에 `Pixabay · 촬영자 · URL` 이 남는다**
+- [ ] **Pixabay 실패(429·결과 0·키 없음)에서도 렌더가 끝까지 돌고 폴백 체인이 동작한다**
+- [ ] **Actions 로그·아티팩트·meta.txt 어디에도 API 키 문자열이 없다**
+- [ ] **`bg_image_query` 로 켄번즈 이미지를 찾을 수 있고, 결과 없으면 solid 로 떨어진다**
 - [ ] 전환 켠 영상의 총 길이가 `sum(sec)`과 ±0.1초 이내다
 - [ ] 무음 컷으로 장면 사이 공백이 줄었다(수동 청취 확인)
 - [ ] `bgm` 지정 시 음성보다 확실히 작게 깔린다
@@ -755,13 +977,28 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 
 ---
 
-## 부록 A. Pexels API 키 발급·등록
+## 부록 A. API 키 발급·등록 (Pixabay 1순위 / Pexels 2순위)
 
-1. https://www.pexels.com/api/ → 무료 계정으로 로그인 → **Your API Key** 확인(즉시 발급).
+### A.1 Pixabay (1순위 — 현재 권장)
+
+1. https://pixabay.com/api/docs/ → 무료 계정 로그인 → 문서 페이지 상단의 **API key** 확인(즉시 발급, 승인 대기 없음).
+   - 키 형식 예: `xxxxxxxx-xxxxxxxxxxxxxxxxxxxxxx`(32자 내외).
 2. GitHub 저장소 → Settings → Secrets and variables → Actions → **New repository secret**
-   - Name: `PEXELS_API_KEY`
+   - Name: `PIXABAY_API_KEY`
    - Secret: 발급받은 키
-3. 워크플로에 키를 넘기는 한 줄은 부록 B(사용자 직접 적용).
+   - 바로 가기: https://github.com/rejoice0809/shorts-factory/settings/secrets/actions/new
+3. 워크플로에 키를 넘기는 한 줄은 부록 B.3(**사용자가 직접**).
+4. 등록 확인: `python3 render.py tests/fixtures/v2-pixabay.json` 로컬 실행 또는 Actions 로그의 `[bg] … stock … pixabay:<id>` 줄.
+
+> **중요**: Secret 등록만으로는 부족하다. 현재 워크플로 `env:` 에 키가 없어서(§1.4) `render.py` 가 키를 보지 못한다.
+> 즉 **시크릿 + 부록 B.3 한 줄**이 둘 다 있어야 실사 배경이 켜지고, 그러기 전까지는 전 장면이 폴백으로 렌더된다.
+
+### A.2 Pexels (2순위 — 이미 키가 있는 경우만)
+
+1. https://www.pexels.com/api/ → 무료 계정으로 로그인 → **Your API Key** 확인.
+   - ※ 2026-12 기준 **신규 키 발급이 중단**된 상태다(사용자 확인). 기존 키가 있으면 §4.10.2 의 2순위로 그대로 동작한다.
+2. Secret 이름: `PEXELS_API_KEY` (등록 경로는 A.1 과 같다).
+3. 워크플로 한 줄은 부록 B.1 또는 B.3.
 
 > 키가 없어도 V2는 폴백으로 정상 렌더된다. 키는 "실사 배경을 켜는 스위치"일 뿐 필수 조건이 아니다.
 
@@ -808,6 +1045,23 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 - `checkout`의 `fetch-depth: 0`이 필요할 수 있다(`github.event.before`와 비교하려면 히스토리).
 - 여러 JSON을 한 번에 푸시하면 **마지막 1개만** 렌더된다. 전부 렌더하려면 matrix로 확장한다(별도 작업).
 
+### B.3 `PIXABAY_API_KEY` 전달 (v1.2 — **필수**)
+
+Pixabay를 쓰려면 **시크릿 등록과 이 한 줄이 둘 다** 있어야 한다. 이 파일은 Pickle GitHub App 권한 밖이라 사용자가 직접 넣는다.
+
+```yaml
+      - name: Render vertical short
+        env:
+          SCRIPT_PATH: ${{ inputs.script_path || 'scripts/sample-hometown-tax.json' }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}   # ← 추가 (1순위)
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}     # ← 기존 키가 있으면 함께(2순위)
+        run: python render.py "$SCRIPT_PATH"
+```
+
+- B.2 를 이미 적용했다면 그 블록의 `env:` 에 위 두 줄만 넣으면 된다.
+- `bg_provider` 를 대본에서 고정하고 싶으면 `SHORTS_STOCK_PROVIDER` 같은 추가 env 는 만들지 않는다(대본 키로만 제어 — 재현성).
+- 확인: 렌더 로그에 `[bg] s1 프로바이더 pixabay (PIXABAY_API_KEY)` 와 `[bg] s1 stock 13.2MB / 1.8s / pixabay:150957` 이 보이면 성공.
+
 ## 부록 C. 이 문서 작성 시 실제로 돌려 확인한 값
 
 로컬 환경: `ffmpeg 9.0.2`, `edge-tts 7.4.2`, `Pillow 13.0.0`, `requests 2.34.2`, Python 3.12.
@@ -826,8 +1080,27 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 | seed 컷 후 루프 | 1~3초 잘라 4초 루프 | 초록·파랑·초록·파랑 → **일관된 in-point** |
 | BGM 믹싱 | `aloop + volume=-22dB + amix normalize=0`, `-c:v copy` | **12.000초**, h264 1080×1920 + aac |
 
+### C.1 Pixabay (v1.2, 2026-12-07 실제 호출)
+
+| 검증 항목 | 명령 요지 | 결과 |
+| --- | --- | --- |
+| 키 유효 | `GET /api/videos/?q=city+night&per_page=3&safesearch=true` | **200**, `totalHits 500`, `X-RateLimit-Limit: 100` |
+| 이미지 엔드포인트 | `GET /api/?q=seoul+night&image_type=photo&orientation=vertical` | **200**, 세로 사진만 반환 |
+| 세로 렌디션 | `q=vertical+phone` 1번 hit | `large 2160×3840` · `medium 1440×2560` · `small 1080×1920` · `tiny 720×1280` |
+| 세로 클립 다운로드 | `small`(1080×1920, 30초) | 11.2MB, h264 **30fps(30000/1001)**, **aac 원음 포함** → `-an` 필수 |
+| 파이프라인(세로) | `scale=1080:1920:…:increase,crop=1080:1920,setpts,fps=30` | **4.000초·120프레임·1080×1920** |
+| 파이프라인(가로) | `medium` 1920×1080 클립 | **4.000초·1080×1920** |
+| `bg_fit: blur` | 가로 1920×1080 | **4.000초·1080×1920** |
+| 세로 비율 | `per_page=10` × 6개 쿼리 | 세로 **0~1건** → 가로 크롭이 정상 경로 |
+| 렌디션 크기 | 4K 원본 클립들 | `large` 4K **13.2/17.9/20.6/23.5/31.9MB** vs `medium` 7.1~17.3MB → 4K가 40MB 이하인 경우 흔함 |
+| 이미지 해상도 | `orientation=vertical` 응답 | `largeImageURL` 긴 변 **1280**, `webformatURL` 640, `fullHDURL`/`imageURL` **null**(권한 미승인) |
+| CDN 직접 접근 | `cdn.pixabay.com/..._640.jpg` / `_1280.jpg` | 둘 다 **200** (`_960`/`_1920` 은 403) → 1280 초과 불가 |
+| 검색 응답 시간 | `requests.get(..., params=...)` | 0.33초, 다운로드 즉시 시작(CDN) |
+
 ## 부록 D. 참고 링크
 
+- **Pixabay API 문서**: https://pixabay.com/api/docs/ (영상 `GET /api/videos/`, 이미지 `GET /api/`, 키는 **쿼리 파라미터**)
+- **Pixabay Content License**: https://pixabay.com/service/license-summary/ , 약관 https://pixabay.com/service/terms/
 - Pexels API 문서: https://www.pexels.com/api/documentation/ (영상 검색 `GET /v1/videos/search`, 구 경로 `/videos/` 폐기 예정)
 - Pexels 라이선스: https://www.pexels.com/license/
 - ffmpeg `zoompan`: https://ffmpeg.org/ffmpeg-filters.html#zoompan
@@ -847,3 +1120,25 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 | §4.7 오디오 | acrossfade | 클립별 `atrim=0:sec` + concat | 다음 장면 첫 음절 페이드 손실 방지 |
 | §4.8 BGM 입력 | joined.mp4 + voice.m4a + bgm | joined.mp4 + bgm | 음성은 joined 오디오 그대로 |
 | §10.1 테스트 이미지 | `assets/test/` | `tests/fixtures/assets/` | 테스트 자산을 테스트 폴더에 모음 |
+
+## 부록 F. v1.2 변경점 (Pixabay 프로바이더)
+
+| 위치 | v1.1 | v1.2 | 이유 |
+| --- | --- | --- | --- |
+| 프로바이더 | Pexels 전용 | **Pixabay 1순위 + Pexels 2순위**, `bg_provider` 로 고정 가능 | Pexels 신규 키 발급 중단(2026-12) |
+| 렌디션 선택 | `medium`/`small` 고정 | **`large`(4K)도 후보**, "크롭 후 1080×1920 이 나오는가" 로 결정 | 가로 1080p 크롭은 1.78배 확대(흐림), 가로 4K 크롭은 축소(선명). 측정: 4K `large` 가 13~32MB 로 40MB 안에 드는 경우가 흔함 |
+| 세로 선택 | Pexels `orientation=portrait` | **클라이언트 정렬**(Pixabay 영상 API 에 orientation 없음) | 문서 확인 + 측정(세로 0~1/10건) |
+| 이미지 | `bg_image` 고정/URL만 | **`bg_image_query` 로 Pixabay Images 검색** | 영상 실패 시 폴백 수준을 solid 보다 한 단계 높임 |
+| 폴백 체인 | stock → ken_burns → solid | stock(Pixabay→Pexels) → 이미지 검색 ken_burns → solid | 동일 원칙, 단계만 하나 늘어남 |
+| 보안 | 키 헤더 방식 | **키 쿼리 파라미터 + 예외 메시지 미기록** | `requests` 예외에는 키가 든 URL 이 포함된다. 공개 저장소 로그 노출 방지 |
+| 캐시 | 다운로드만 | + **검색 응답 캐시**(`build/_pixabay`) | Pixabay 문서의 “결과 24시간 캐시” 요구 |
+| 테스트 | 픽스처 8개 | + `v2-pixabay.json`, `v2-pixabay-image.json`, 키 노출 검사 | 네트워크 경로도 회귀 가능하게 |
+| 워크플로 | 부록 B.1/B.2 | + **B.3 `PIXABAY_API_KEY` env** | Secret 만으로는 키가 전달되지 않음(§1.4) |
+
+### F.1 이번 문서에서 하지 않은 것 (다음 단계)
+
+- `render.py` 수정 — 이 커밋은 **문서만** 바꾼다. 구현은 클로드 코드가 §11 9단계로 진행한다.
+- `README.md`·`CLAUDE.md` 키 표 — 구현 커밋에서 함께 갱신한다(`CLAUDE.md` §3 “스펙과 코드가 어긋나지 않게”).
+- `.github/workflows/` 수정 — Pickle GitHub App 권한 밖. 부록 B.3 을 사용자가 직접.
+- Pexels 이미지 API — 쓰지 않는다(영상만 2순위).
+- Pixabay 음악 API — 범위 밖(BGM 은 저장소 파일만, §3.1 `bgm`).
