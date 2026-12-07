@@ -19,15 +19,17 @@ from __future__ import annotations
 import argparse
 import asyncio
 import glob
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 # ---------------------------------------------------------------- 기본 설정
 W, H = 1080, 1920          # 세로 9:16
@@ -36,6 +38,7 @@ PAD_SEC = 0.35             # 내레이션 뒤 여백 (V1 전용, 바꾸지 않�
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
+CACHE = BUILD / "_stock"   # 다운로드 캐시 (build/ 는 .gitignore 대상)
 
 NAVY = (9, 17, 33)         # 배경 위쪽
 EMERALD = (4, 46, 39)      # 배경 아래쪽
@@ -50,6 +53,14 @@ V2_PAD_SEC = 0.25          # 무음 컷 이후 장면 끝 여백
 TRANSITION_SEC = 0.3       # xfade 길이
 SILENCE_DB = -45           # 무음 판정 임계값(dB)
 MIN_TRIMMED_SEC = 0.3      # 무음 컷 결과가 이보다 짧으면 원본 사용
+
+# 실사 배경 위 가독성 스크림 (UPGRADE_SPEC §4.5)
+SCRIM_BASE = 0.45          # 전면 검정 알파
+SCRIM_TOP = 0.15           # 상단 0~420px 추가 알파(위로 갈수록 진함)
+SCRIM_BOTTOM = 0.30        # 하단 1350~1920px 추가 알파(아래로 갈수록 진함)
+SCRIM_MAX = 0.8
+KB_ZOOM = 0.15             # ken_burns 줌 변화량
+KB_PAN_ZOOM = 1.12         # ken_burns 패닝 시 고정 줌
 
 # 장면에 이 키 중 하나라도 있으면 "V2 대본"으로 본다 (UPGRADE_SPEC §3.1).
 BG_SCENE_KEYS = ("bg_type", "bg_query", "bg_image", "bg_video_url")
@@ -231,6 +242,197 @@ def make_background() -> Image.Image:
     return bg
 
 
+def scrim_layer(alpha: float) -> Image.Image:
+    """실사 배경 위에 깔 검정 스크림(RGBA). 전면 alpha + 상단·하단 추가 그라데이션."""
+    alpha = min(SCRIM_MAX, max(0.0, alpha))
+    img = Image.new("RGBA", (W, H), (0, 0, 0, int(round(255 * alpha))))
+    mask = Image.new("L", (1, H), 0)
+    mp = mask.load()
+    top, b0 = 420, 1350
+    for y in range(H):
+        a = 0.0
+        if y < top:
+            a = SCRIM_TOP * (1 - y / top)
+        if y >= b0:
+            a = max(a, SCRIM_BOTTOM * (y - b0) / (H - 1 - b0))
+        mp[0, y] = int(round(255 * a))
+    extra = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    extra.putalpha(mask.resize((W, H)))
+    img.alpha_composite(extra)
+    return img
+
+
+def place_cover(img: Image.Image, w: int, h: int, fit: str = "crop") -> Image.Image:
+    """임의 비율 이미지를 w×h 로 채운다. crop=가운데 잘라 채우기, blur=흐린 배경 위에 원본 전체."""
+    img = img.convert("RGB")
+    scale = max(w / img.width, h / img.height)
+    cover = img.resize((max(w, round(img.width * scale)), max(h, round(img.height * scale))), Image.LANCZOS)
+    left, top = (cover.width - w) // 2, (cover.height - h) // 2
+    cover = cover.crop((left, top, left + w, top + h))
+    if fit != "blur":
+        return cover
+    cover = cover.filter(ImageFilter.GaussianBlur(radius=max(8, w // 40)))
+    fs = min(w / img.width, h / img.height)
+    fg = img.resize((max(1, round(img.width * fs)), max(1, round(img.height * fs))), Image.LANCZOS)
+    cover.paste(fg, ((w - fg.width) // 2, (h - fg.height) // 2))
+    return cover
+
+
+@dataclass
+class BgPlan:
+    kind: str                   # "solid" | "ken_burns" | "stock_video"
+    image: Path | None = None   # ken_burns / 폴백 이미지
+    video: Path | None = None   # stock_video (다운로드 완료된 로컬 파일)
+    zoom: str = "in"
+    speed: float = 1.0
+    start: float = 0.0
+    fit: str = "crop"
+    credit: str = ""            # meta.txt 에 남길 출처 문구
+
+
+SOLID_CREDIT = "단색 카드"
+BG_TYPES = ("stock_video", "ken_burns", "solid")
+BG_ZOOMS = ("in", "out", "pan_left", "pan_right")
+
+
+def _bg_kind(scene: dict, idx: int) -> str:
+    """bg_type 이 없으면 키로 추정한다 (UPGRADE_SPEC §3.2·§3.4)."""
+    kind = str(scene.get("bg_type") or "").strip().lower()
+    if kind in BG_TYPES:
+        return kind
+    if kind:
+        log(f"s{idx} 알 수 없는 bg_type '{kind}' → 다른 bg 키로 판단", "bg")
+    if scene.get("bg_video_url") or scene.get("bg_query"):
+        return "stock_video"
+    if scene.get("bg_image"):
+        return "ken_burns"
+    return "solid"
+
+
+def _is_url(ref: str) -> bool:
+    return ref.lower().startswith(("https://", "http://"))
+
+
+def repo_path(ref: str) -> Path | None:
+    """저장소 상대 경로만 허용한다(절대경로·저장소 밖으로 나가는 '..' 거부)."""
+    p = Path(ref)
+    if p.is_absolute() or ".." in p.parts:
+        return None
+    full = (ROOT / p).resolve()
+    try:
+        full.relative_to(ROOT)
+    except ValueError:
+        return None
+    return full
+
+
+def download(url: str, dest: Path, max_mb: int = 40, idx: int = 0) -> bool:
+    """URL 을 dest 로 내려받는다. 캐시(build/_stock) 히트 시 복사만 한다. 실패하면 False(예외 없음)."""
+    key = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
+    cached = CACHE / f"{key}{dest.suffix}"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if cached.is_file() and cached.stat().st_size > 0:
+        shutil.copyfile(cached, dest)
+        return True
+    limit = max_mb * 1_048_576
+    tmp = cached.with_suffix(cached.suffix + ".part")
+    try:
+        import requests
+
+        CACHE.mkdir(parents=True, exist_ok=True)
+        with requests.get(url, stream=True, timeout=(10, 60),
+                          headers={"User-Agent": "shorts-factory/2"}) as res:
+            if res.status_code != 200:
+                log(f"s{idx} 다운로드 실패(HTTP {res.status_code}) → 폴백", "bg")
+                return False
+            size = int(res.headers.get("Content-Length") or 0)
+            if size > limit:
+                log(f"s{idx} {max_mb}MB 초과({size / 1_048_576:.0f}MB) → 폴백", "bg")
+                return False
+            got = 0
+            with open(tmp, "wb") as fh:
+                for chunk in res.iter_content(chunk_size=1_048_576):
+                    got += len(chunk)
+                    if got > limit:
+                        raise ValueError(f"{max_mb}MB 초과")
+                    fh.write(chunk)
+        if got == 0:
+            raise ValueError("빈 파일")
+        tmp.replace(cached)
+        shutil.copyfile(cached, dest)
+        return True
+    except Exception as exc:  # noqa: BLE001 — 배경 실패는 전부 폴백
+        log(f"s{idx} 다운로드 실패({type(exc).__name__}: {str(exc)[:80]}) → 폴백", "bg")
+        tmp.unlink(missing_ok=True)
+        return False
+
+
+def _load_image(ref: str, work: Path, idx: int) -> Path | None:
+    """bg_image(저장소 상대 경로 또는 URL)를 확인된 로컬 이미지 경로로 만든다. 실패하면 None."""
+    if _is_url(ref):
+        ext = Path(ref.split("?")[0]).suffix.lower()
+        ext = ext if ext in (".jpg", ".jpeg", ".png", ".webp") else ".jpg"
+        path = work / "bg" / f"img_{idx:02d}{ext}"
+        if not download(ref, path, max_mb=12, idx=idx):
+            return None
+    else:
+        path = repo_path(ref)
+        if path is None or not path.is_file():
+            log(f"s{idx} 이미지 없음: {ref} → solid", "bg")
+            return None
+    try:
+        with Image.open(path) as im:
+            im.verify()
+    except Exception as exc:  # noqa: BLE001
+        log(f"s{idx} 이미지 로드 실패({type(exc).__name__}) → solid", "bg")
+        return None
+    return path
+
+
+def _ken_burns_plan(scene: dict, work: Path, idx: int) -> BgPlan | None:
+    ref = str(scene.get("bg_image") or "").strip()
+    if not ref:
+        log(f"s{idx} 이미지 없음 → solid", "bg")
+        return None
+    path = _load_image(ref, work, idx)
+    if path is None:
+        return None
+    zoom = str(scene.get("bg_zoom") or "in").strip().lower()
+    if zoom not in BG_ZOOMS:
+        log(f"s{idx} bg_zoom '{zoom}' 미지원 → in", "bg")
+        zoom = "in"
+    fit = "blur" if str(scene.get("bg_fit", "")).strip().lower() == "blur" else "crop"
+    credit = ref if _is_url(ref) else f"{ref} (사용자 제공)"
+    return BgPlan("ken_burns", image=path, zoom=zoom, fit=fit, credit=credit)
+
+
+def _fallback_plan(scene: dict, work: Path, idx: int, fallback: str) -> BgPlan:
+    """실사 배경 실패 시: bg_image 가 있고 bg_fallback=ken_burns 면 ken_burns, 아니면 solid."""
+    if fallback == "ken_burns" and scene.get("bg_image"):
+        plan = _ken_burns_plan(scene, work, idx)
+        if plan:
+            log(f"s{idx} 폴백 → ken_burns", "bg")
+            return plan
+    log(f"s{idx} 폴백 → solid", "bg")
+    return BgPlan("solid", credit=SOLID_CREDIT)
+
+
+def resolve_bg(scene: dict, work: Path, idx: int, used_ids: set[int],
+               no_stock: bool = False, fallback: str = "ken_burns") -> BgPlan:
+    """장면 배경 계획을 세운다. 예외를 던지지 않는다 — 모든 실패는 로그 1줄 + 폴백."""
+    try:
+        kind = _bg_kind(scene, idx)
+        if kind == "stock_video":
+            log(f"s{idx} stock_video 는 아직 지원하지 않음 → 폴백", "bg")
+            return _fallback_plan(scene, work, idx, fallback)
+        if kind == "ken_burns":
+            return _ken_burns_plan(scene, work, idx) or BgPlan("solid", credit=SOLID_CREDIT)
+        return BgPlan("solid", credit=SOLID_CREDIT)
+    except Exception as exc:  # noqa: BLE001
+        log(f"s{idx} 배경 준비 오류({type(exc).__name__}: {str(exc)[:80]}) → solid", "bg")
+        return BgPlan("solid", credit=SOLID_CREDIT)
+
+
 # ---------------------------------------------------------------- 프레임
 def draw_progress(img: Image.Image, idx: int, total: int) -> None:
     x0, x1, y, h = 80, W - 80, 104, 12
@@ -355,6 +557,28 @@ def draw_text_layers(img: Image.Image, scene: dict, idx: int, total: int, footer
         d.text((cx, 1834), footer, font=font(32), fill=(255, 255, 255, 110), anchor="mm")
 
 
+def draw_overlay(scene: dict, idx: int, total: int, footer: str,
+                 overlay_alpha: float = SCRIM_BASE) -> Image.Image:
+    """실사 배경 위에 얹을 오버레이 PNG: 스크림 + draw_frame 과 같은 텍스트 레이어.
+
+    반투명 글자·상자(그림자 110, 자막상자 180 등)를 투명 캔버스에 바로 그리면 Pillow 가
+    검정과 섞어 버려 실사 위에서 더 어둡게 보인다. 그래서 텍스트를 검정·흰 불투명 캔버스에
+    한 번씩 그려 알파를 정확히 복원하고, **프리멀티플라이드 RGBA**로 돌려준다
+    (compose_scene 의 overlay 가 alpha=premultiplied 로 합성한다).
+    """
+    on_black = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    on_white = Image.new("RGBA", (W, H), (255, 255, 255, 255))
+    draw_text_layers(on_black, scene, idx, total, footer)
+    draw_text_layers(on_white, scene, idx, total, footer)
+    color = on_black.convert("RGB")                   # = 글자색 × 글자알파 (검정 스크림은 색 기여 0)
+    see_through = ImageChops.subtract(on_white.convert("RGB"), color).convert("L")  # = 255×(1-글자알파)
+    scrim_a = scrim_layer(overlay_alpha).getchannel("A")
+    alpha = ImageChops.invert(ImageChops.multiply(see_through, ImageChops.invert(scrim_a)))
+    img = color.convert("RGBA")
+    img.putalpha(alpha)
+    return img
+
+
 # ---------------------------------------------------------------- 음성
 async def _tts(text: str, voice: str, out: Path, rate: str, pitch: str) -> None:
     import edge_tts
@@ -442,6 +666,71 @@ def build_clip(png: Path, mp3: Path, out: Path, sec: float, first: bool, last: b
     run(cmd)
 
 
+def _kb_exprs(zoom: str, frames: int) -> tuple[str, str, str]:
+    """ken_burns zoompan 의 z/x/y 식 (UPGRADE_SPEC §4.4 표)."""
+    n = max(1, frames - 1)
+    cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    if zoom == "out":
+        return f"{1 + KB_ZOOM:g}-{KB_ZOOM:g}*on/{n}", cx, cy
+    if zoom == "pan_left":
+        return f"{KB_PAN_ZOOM:g}", f"(iw-iw/zoom)*(1-on/{n})", cy
+    if zoom == "pan_right":
+        return f"{KB_PAN_ZOOM:g}", f"(iw-iw/zoom)*(on/{n})", cy
+    return f"1+{KB_ZOOM:g}*on/{n}", cx, cy
+
+
+def make_bg_clip(plan: BgPlan, length: float, work: Path, idx: int) -> Path | None:
+    """ken_burns / stock_video 배경을 무음 1080x1920·30fps 클립으로 만든다. 실패하면 None."""
+    out = work / "bg" / f"bg_{idx:02d}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+    try:
+        if plan.kind == "ken_burns" and plan.image:
+            # 9:16 이 아닌 이미지는 Pillow 로 먼저 채워 둔다(crop/blur). 정지 이미지는 -loop 없이 1프레임 입력.
+            src = work / "bg" / f"kb_{idx:02d}.jpg"
+            with Image.open(plan.image) as im:
+                place_cover(im, 1440, 2560, plan.fit).save(src, "JPEG", quality=94)
+            frames = max(1, round(length * FPS))
+            z, x, y = _kb_exprs(plan.zoom, frames)
+            vf = (f"[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,setsar=1,"
+                  f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS}[v]")
+            run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+                 "-filter_complex", vf, "-map", "[v]", "-t", f"{length:.3f}", *enc, str(out)])
+        else:
+            return None
+        got = duration(out)
+        if got < length - 0.1:
+            log(f"s{idx} 배경 클립 길이 부족({got:.2f}/{length:.2f}초) → 폴백", "bg")
+            return None
+        return out
+    except (subprocess.CalledProcessError, OSError, ValueError) as exc:
+        err = getattr(exc, "stderr", "") or str(exc)
+        log(f"s{idx} 배경 클립 생성 실패({str(err).strip()[:100]}) → 폴백", "bg")
+        return None
+
+
+def compose_scene(bg_clip: Path, overlay_png: Path, mp3: Path, out: Path,
+                  length: float, sec: float, first: bool, last: bool) -> None:
+    """배경 클립 + 투명 텍스트 PNG + 음성 → 장면 클립. 길이는 length(= sec 또는 sec+T)."""
+    vf = [f"[0:v]scale={W}:{H},setsar=1,fps={FPS}[bg]",
+          "[bg][1:v]overlay=0:0:format=auto:alpha=premultiplied,format=yuv420p"]
+    if first:
+        vf[-1] += ",fade=t=in:st=0:d=0.4"
+    if last and sec > 1.2:
+        vf[-1] += f",fade=t=out:st={max(0.0, sec - 0.7):.3f}:d=0.7"
+    vf[-1] += "[v]"
+    vf.append(f"[2:a]aresample=48000,apad,atrim=0:{length:.3f},asetpts=N/SR/TB[a]")
+    run([
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-i", str(bg_clip), "-i", str(overlay_png), "-i", str(mp3),
+        "-filter_complex", ";".join(vf),
+        "-map", "[v]", "-map", "[a]", "-t", f"{length:.3f}",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        str(out),
+    ])
+
+
 def concat(clips: list[Path], out: Path, expected: float) -> None:
     listing = clips[0].parent / "concat.txt"
     listing.write_text("".join(f"file '{c.name}'\n" for c in clips), encoding="utf-8")
@@ -520,6 +809,8 @@ class V2Options:
     transition_sec: float = TRANSITION_SEC
     trim_silence: bool = True
     pad_sec: float = V2_PAD_SEC
+    bg_overlay: float = SCRIM_BASE
+    bg_fallback: str = "ken_burns"
 
 
 def is_v2_script(scenes: list[dict]) -> bool:
@@ -547,10 +838,12 @@ def v2_options(script: dict) -> V2Options:
         transition_sec=_num(script.get("transition_sec"), TRANSITION_SEC, 0.05, 1.5),
         trim_silence=trim if isinstance(trim, bool) else str(trim).lower() not in ("0", "false", "no", ""),
         pad_sec=_num(script.get("pad_sec"), V2_PAD_SEC, 0.0, 3.0),
+        bg_overlay=_num(script.get("bg_overlay"), SCRIM_BASE, 0.0, SCRIM_MAX),
+        bg_fallback="solid" if str(script.get("bg_fallback", "")).strip().lower() == "solid" else "ken_burns",
     )
 
 
-def render_v2(script: dict, work: Path, out: Path) -> int:
+def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> int:
     """V2 대본 렌더. 장면별 배경(solid/ken_burns/stock_video) + 무음 컷 + 전환."""
     opts = v2_options(script)
     voice = script.get("voice") or "ko-KR-InJoonNeural"
@@ -561,22 +854,44 @@ def render_v2(script: dict, work: Path, out: Path) -> int:
     total = len(scenes)
     log(f"V2 대본 · 무음컷 {'켬' if opts.trim_silence else '끔'} · 여백 {opts.pad_sec:.2f}초")
 
-    bg = make_background()
+    (work / "bg").mkdir(parents=True, exist_ok=True)
+    bg: Image.Image | None = None      # 단색 카드는 필요할 때 한 번만 만든다
+    used_ids: set[int] = set()
     clips: list[Path] = []
     for i, scene in enumerate(scenes, 1):
         stem = f"scene_{i:02d}"
+        first, last = i == 1, i == total
         mp3 = work / "audio" / f"{stem}.mp3"
         synth(str(scene["narration"]).strip(), voice, mp3, rate, pitch)
         if opts.trim_silence:
             mp3 = trim_silence(mp3, i)
         sec = round(duration(mp3) + opts.pad_sec, 3)
+        length = sec
+
+        plan = resolve_bg(scene, work, i, used_ids, no_stock, opts.bg_fallback)
+        bg_clip = make_bg_clip(plan, length, work, i) if plan.kind != "solid" else None
+        if plan.kind != "solid" and bg_clip is None:
+            # 클립 생성 실패(디코드 오류 등): stock 이면 이미지 폴백을 한 번 더 시도, 그래도 안 되면 solid
+            plan = (_fallback_plan(scene, work, i, opts.bg_fallback)
+                    if plan.kind == "stock_video" else BgPlan("solid", credit=SOLID_CREDIT))
+            if plan.kind != "solid":
+                bg_clip = make_bg_clip(plan, length, work, i)
+            if bg_clip is None:
+                plan = BgPlan("solid", credit=SOLID_CREDIT)
 
         png = work / "frames" / f"{stem}.png"
-        draw_frame(bg, scene, i - 1, total, footer).save(png, "PNG", optimize=True)
         clip = work / "clips" / f"{stem}.mp4"
-        build_clip(png, mp3, clip, sec, first=(i == 1), last=(i == total))
+        if plan.kind == "solid" or bg_clip is None:
+            if bg is None:
+                bg = make_background()
+            draw_frame(bg, scene, i - 1, total, footer).save(png, "PNG", optimize=True)
+            build_clip(png, mp3, clip, length, first, last)
+        else:
+            alpha = _num(scene.get("bg_overlay"), opts.bg_overlay, 0.0, SCRIM_MAX)
+            draw_overlay(scene, i - 1, total, footer, alpha).save(png, "PNG")
+            compose_scene(bg_clip, png, mp3, clip, length, sec, first, last)
         clips.append(clip)
-        log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {scene.get('badge', '')}")
+        log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {plan.kind} · {scene.get('badge', '')}")
 
     concat(clips, out, sum(duration(c) for c in clips))
     return total
