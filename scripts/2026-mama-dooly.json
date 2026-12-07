@@ -50,9 +50,9 @@
       "subtext": "1983년 만화 '보물섬'에서 데뷔",
       "narration": "그런데 가장 뜻밖의 검색어는, 1983년 만화 속 캐릭터 아기공룡 둘리였습니다.",
       "bg_type": "stock_video",
-      "bg_query": "vintage television",
+      "bg_query": "old retro television tv vintage",
       "bg_fit": "crop",
-      "bg_video_url": "https://cdn.pixabay.com/video/2019/12/19/30355-380729035_large.mp4"
+      "bg_pixabay_id": 30355
     },
     {
       "badge": "둘리의 시간여행 장치",
