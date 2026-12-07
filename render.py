@@ -65,6 +65,11 @@ STOCK_SEED_SEC = 4         # bg_start 가 있을 때 잘라 둘 seed 길이
 KB_ZOOM = 0.15             # ken_burns 줌 변화량
 KB_PAN_ZOOM = 1.12         # ken_burns 패닝 시 고정 줌
 
+# BGM (UPGRADE_SPEC §4.8)
+BGM_VOLUME_DB = -22.0      # 음성 대비 BGM 볼륨
+BGM_FADE_IN = 1.0
+BGM_FADE_OUT = 1.5
+
 # 장면에 이 키 중 하나라도 있으면 "V2 대본"으로 본다 (UPGRADE_SPEC §3.1).
 BG_SCENE_KEYS = ("bg_type", "bg_query", "bg_image", "bg_video_url")
 
@@ -942,6 +947,30 @@ def join_scenes(clips: list[Path], secs: list[float], trans_sec: float, out: Pat
     tmp.replace(out)
 
 
+def mix_bgm(video: Path, bgm: Path, out: Path, total: float, volume_db: float = BGM_VOLUME_DB) -> bool:
+    """최종 영상에 BGM 을 한 번만 깐다(루프·페이드인/아웃). 영상은 -c:v copy. 실패하면 False."""
+    fade_st = max(0.0, total - BGM_FADE_OUT)
+    bg = (f"[1:a]aloop=loop=-1:size=2e9,volume={volume_db:g}dB,afade=t=in:d={BGM_FADE_IN:g},"
+          f"afade=t=out:st={fade_st:.3f}:d={BGM_FADE_OUT:g}[bg]")
+    mixes = [
+        f"{bg};[0:a][bg]amix=inputs=2:duration=first:normalize=0[a]",
+        # amix normalize 옵션이 없는 ffmpeg(5.1 미만): 음성을 +6dB 보정
+        f"{bg};[0:a]volume=2[v0];[v0][bg]amix=inputs=2:duration=first[a]",
+    ]
+    for fc in mixes:
+        try:
+            run([
+                "ffmpeg", "-y", "-loglevel", "error", "-i", str(video), "-i", str(bgm),
+                "-filter_complex", fc, "-map", "0:v", "-map", "[a]", "-t", f"{total:.3f}",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-movflags", "+faststart", str(out),
+            ])
+            return True
+        except subprocess.CalledProcessError as exc:
+            log(f"믹싱 시도 실패({(exc.stderr or '').strip()[:100]})", "bgm")
+    return False
+
+
 def write_meta(script: dict, out: Path, total: float) -> None:
     tags = script.get("hashtags") or []
     tags = [t if str(t).startswith("#") else f"#{t}" for t in tags]
@@ -1087,7 +1116,22 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> in
         secs.append(sec)
         log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {plan.kind} · {scene.get('badge', '')}")
 
-    join_scenes(clips, secs, trans_sec, out)
+    ref = str(script.get("bgm") or "").strip()
+    if not ref:
+        join_scenes(clips, secs, trans_sec, out)
+        return total
+    joined = work / "joined.mp4"
+    join_scenes(clips, secs, trans_sec, joined)
+    bgm = repo_path(ref)
+    if bgm is None or not bgm.is_file():
+        log(f"파일 없음(저장소 상대 경로만 허용): {ref}", "bgm")
+    else:
+        vol = _num(script.get("bgm_volume_db"), BGM_VOLUME_DB, -60.0, 0.0)
+        if mix_bgm(joined, bgm, out, duration(joined), vol):
+            log(f"{ref} · {vol:g}dB 믹싱 완료", "bgm")
+            return total
+        log("믹싱 실패 → BGM 없이", "bgm")
+    shutil.copyfile(joined, out)
     return total
 
 
