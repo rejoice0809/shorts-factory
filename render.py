@@ -261,7 +261,18 @@ def draw_badge(img: Image.Image, text: str, cy: int) -> int:
 
 
 def draw_frame(bg: Image.Image, scene: dict, idx: int, total: int, footer: str) -> Image.Image:
+    """불투명 그라데이션 카드 위에 텍스트 레이어를 그린 RGB 프레임 (V1·solid 장면 전용)."""
     img = bg.copy()
+    draw_text_layers(img, scene, idx, total, footer)
+    return img.convert("RGB")
+
+
+def draw_text_layers(img: Image.Image, scene: dict, idx: int, total: int, footer: str) -> None:
+    """진행바·배지·제목·구분선·보조문구·자막상자·푸터를 RGBA 이미지 img 위에 그린다.
+
+    draw_frame()(불투명 배경)과 draw_overlay()(투명 배경)가 같은 함수를 써서
+    두 경로의 글자 위치·크기가 어긋날 수 없게 한다. 계산식은 V1과 한 줄도 다르지 않다.
+    """
     d = ImageDraw.Draw(img, "RGBA")
     cx = W // 2
 
@@ -332,8 +343,6 @@ def draw_frame(bg: Image.Image, scene: dict, idx: int, total: int, footer: str) 
     # 5) 푸터
     if footer:
         d.text((cx, 1834), footer, font=font(32), fill=(255, 255, 255, 110), anchor="mm")
-
-    return img.convert("RGB")
 
 
 # ---------------------------------------------------------------- 음성
