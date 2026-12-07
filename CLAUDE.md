@@ -25,8 +25,10 @@ scripts/{slug}.json
 | --- | --- |
 | 기본 파이프라인 | 동작. `#47665300345` 실행 1분 28초 성공 |
 | 대본 | `scripts/` 3개 (`sample-hometown-tax`, `2026-youtube-korea-end`, `2026-mama-dooly`) |
-| 배경 | 단색 그라데이션 카드 **만** 지원 |
-| 다음 작업 | **`UPGRADE_SPEC.md` 구현** (V2: 실사 영상·이미지 모션 배경) |
+| 배경 | V1 단색 카드 + V2 `stock_video`(Pexels) · `ken_burns` · `solid` (UPGRADE_SPEC v1.1 구현 완료) |
+| 전환·음성 | V2 대본만 xfade 0.3초 · 무음 컷 · 선택 BGM. V1 대본은 이전과 바이트 단위로 같은 결과 |
+| 테스트 | `tests/README.md` (V1 회귀 SSIM, V2 폴백 픽스처) |
+| 사용자 할 일 | `PEXELS_API_KEY` Secret 등록 + 워크플로 env 한 줄(스펙 부록 B) |
 
 ## 3. 최우선 문서: `UPGRADE_SPEC.md`
 
