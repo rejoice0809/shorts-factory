@@ -1,0 +1,40 @@
+{
+  "voice": "ko-KR-InJoonNeural",
+  "footer": "shorts-factory V2 테스트",
+  "hashtags": [
+    "#테스트"
+  ],
+  "slug": "v2-mixed",
+  "title": "V2 혼합·폴백 테스트",
+  "scenes": [
+    {
+      "badge": "solid",
+      "headline": "단색 카드",
+      "subtext": "V1과 같은 화면",
+      "narration": "첫 번째 장면은 기존과 같은 단색 카드입니다.",
+      "bg_type": "solid"
+    },
+    {
+      "badge": "ken_burns",
+      "headline": "이미지 모션",
+      "narration": "두 번째 장면은 이미지를 천천히 줌아웃합니다.",
+      "bg_image": "tests/fixtures/assets/kb-city.png",
+      "bg_zoom": "out"
+    },
+    {
+      "badge": "stock → 폴백",
+      "headline": "실사 영상\n또는 이미지",
+      "narration": "세 번째 장면은 실사 영상이 없으면 이미지로 대체됩니다.",
+      "bg_query": "stadium crowd night lights",
+      "bg_image": "tests/fixtures/assets/kb-forest.png",
+      "bg_zoom": "pan_right"
+    },
+    {
+      "badge": "폴백 유도",
+      "headline": "엉터리 검색어",
+      "narration": "네 번째 장면은 검색 결과가 없어 단색 카드로 대체됩니다.",
+      "bg_type": "stock_video",
+      "bg_query": "zzqxv nonexistent qqq 0000"
+    }
+  ]
+}

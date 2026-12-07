@@ -1,0 +1,29 @@
+{
+  "voice": "ko-KR-InJoonNeural",
+  "footer": "shorts-factory V2 테스트",
+  "hashtags": [
+    "#테스트"
+  ],
+  "slug": "v2-kenburns",
+  "title": "V2 켄번즈 테스트",
+  "scenes": [
+    {
+      "badge": "켄번즈 1",
+      "headline": "세로 이미지\n천천히 확대",
+      "subtext": "bg_zoom in",
+      "narration": "첫 번째 장면은 세로 이미지를 천천히 확대합니다.",
+      "bg_image": "tests/fixtures/assets/kb-city.png",
+      "bg_zoom": "in"
+    },
+    {
+      "badge": "켄번즈 2",
+      "headline": "가로 이미지\n흐림 채우기",
+      "subtext": "bg_fit blur · pan_left",
+      "narration": "두 번째 장면은 가로 이미지를 흐린 배경으로 채우고 왼쪽으로 흐릅니다.",
+      "bg_type": "ken_burns",
+      "bg_image": "tests/fixtures/assets/kb-forest.png",
+      "bg_zoom": "pan_left",
+      "bg_fit": "blur"
+    }
+  ]
+}
