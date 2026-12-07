@@ -9,6 +9,7 @@
 
 - 음성: **edge-tts** (한국어 남성 `ko-KR-InJoonNeural` 기본)
 - 화면: **Pillow** 로 다크네이비·에메랄드 그라데이션 카드 + 상단 진행 바 + 배지 + 큰 제목 + 보조 문구 + 하단 자막
+- 배경(V2, 선택): **Pexels 무료 실사 영상** 또는 천천히 움직이는 **실사 이미지(켄번즈)** — 0원
 - 영상: **ffmpeg** 로 장면별 클립을 이어 붙여 H.264 / AAC / 30fps / `+faststart`
 
 ---
@@ -44,7 +45,7 @@
 | `voice` | edge-tts 음성. 기본 `ko-KR-InJoonNeural`, 여성은 `ko-KR-SunHiNeural` |
 | `rate` / `pitch` | (선택) `"+10%"`, `"-5Hz"` 처럼 속도·음높이 조절 |
 | `footer` | (선택) 화면 맨 아래 34px 문구 |
-| `scenes[]` | 장면 목록. 각 장면 길이는 `narration` 음성 길이 + 0.35초로 자동 결정 |
+| `scenes[]` | 장면 목록. 각 장면 길이는 `narration` 음성 길이 + 0.35초로 자동 결정 (V2 대본은 아래 1-1 참고) |
 | `scenes[].badge` | 상단 작은 알약 배지 (예: `2026 개정`) |
 | `scenes[].headline` | 큰 굵은 제목 |
 | `scenes[].subtext` | 제목 아래 보조 문구 |
@@ -54,6 +55,85 @@
 > - 숫자는 TTS가 읽는 대로 풀어 쓰세요. `14.4만` → `14만 4천`, `44%` → `44퍼센트`.
 > - 제목은 3줄, 보조 문구는 2줄, 자막은 4줄을 넘으면 글씨가 자동으로 작아집니다. 너무 길면 미리 줄여 주세요.
 > - 장면 4~6개면 30~50초 정도의 쇼츠가 됩니다.
+
+---
+
+## 1-1. 실사 배경·전환·BGM (V2, 전부 선택)
+
+장면에 `bg_type` / `bg_query` / `bg_image` / `bg_video_url` 중 **하나라도** 넣으면 그 대본은 V2로 렌더됩니다.
+하나도 없으면 지금까지와 **완전히 같은** 단색 카드 영상이 나옵니다(기존 대본은 고칠 필요 없음).
+
+```json
+{
+  "slug": "2026-mama-dooly-v2",
+  "title": "빅뱅 무대에 둘리가 나오자…전 세계 검색량 5,000% 폭발",
+  "voice": "ko-KR-InJoonNeural",
+  "transition": "fade",
+  "bgm": "assets/bgm/upbeat-news.mp3",
+  "scenes": [
+    {
+      "badge": "2026 MAMA · 오사카",
+      "headline": "검색량\n5,000% 폭발",
+      "narration": "2026 마마 어워즈가 끝나자, 전 세계 구글 검색량이 5,000퍼센트 넘게 폭발했습니다.",
+      "bg_query": "stadium crowd night lights"
+    },
+    {
+      "badge": "투표 신기록",
+      "headline": "235개 지역\n1억 6천만 표",
+      "narration": "이틀간 9만 명이 오사카 교세라돔을 채웠고, 235개 지역에서 1억 6천만 표가 쏟아졌습니다.",
+      "bg_image": "assets/images/stadium.jpg",
+      "bg_zoom": "in"
+    },
+    {
+      "badge": "무대 인트로",
+      "headline": "그 무대에\n둘리가 있었다",
+      "narration": "그런데 가장 뜻밖의 검색어는, 1983년 만화 속 캐릭터 아기공룡 둘리였습니다.",
+      "bg_type": "solid"
+    }
+  ]
+}
+```
+
+**장면 키**
+
+| 키 | 설명 |
+| --- | --- |
+| `bg_type` | `stock_video`(실사 영상) · `ken_burns`(이미지 모션) · `solid`(기존 카드). 생략하면 `bg_query`/`bg_video_url` → stock, `bg_image` → ken_burns, 없으면 solid |
+| `bg_query` | Pexels 검색어. **영문**으로 구체적으로 (`tax form calculator desk`) |
+| `bg_image` | 저장소 안 이미지 경로(`assets/images/x.jpg`) 또는 `https://` 주소. ken_burns 배경이자 실사 실패 시 폴백 |
+| `bg_video_url` | Pexels 클립 파일 주소 고정(같은 영상을 다시 뽑고 싶을 때). 있으면 검색 생략 |
+| `bg_pexels_id` | 검색 결과 중 이 id 를 우선 사용 |
+| `bg_start` / `bg_speed` | 클립 시작 지점(초) / 배속 0.5~2.0 |
+| `bg_zoom` | ken_burns 움직임: `in`(기본) · `out` · `pan_left` · `pan_right` |
+| `bg_fit` | 9:16 이 아닌 소스 채우기: `crop`(기본) · `blur`(흐린 배경 위에 원본 전체) |
+| `bg_overlay` | 이 장면만 글자 뒤 어둡게 깔리는 정도(0~0.8) |
+
+**대본(최상위) 키** — V2 대본에서만 적용
+
+| 키 | 기본값 | 설명 |
+| --- | --- | --- |
+| `transition` | `"fade"` | 장면 전환. `"none"` 이면 컷 전환 |
+| `transition_sec` | `0.3` | 전환 길이(초) |
+| `trim_silence` | `true` | 음성 앞뒤 무음을 잘라 장면 사이 공백 제거 |
+| `pad_sec` | `0.25` | 무음 컷 후 장면 끝 여백(초) |
+| `bgm` | 없음 | 저장소 안 BGM 파일 경로. 영상 전체에 한 번 깔림 |
+| `bgm_volume_db` | `-22` | 음성 대비 BGM 볼륨 |
+| `bg_overlay` | `0.45` | 실사 배경 위 어둡게 깔리는 정도(0~0.8) |
+| `bg_fallback` | `"ken_burns"` | 실사 배경 실패 시 `ken_burns`(이미지가 있을 때) 또는 `solid` |
+
+> - 실사 배경은 **장식**입니다. Pexels 키가 없거나, 검색 결과가 없거나, 다운로드가 실패해도 렌더는 멈추지 않고
+>   `bg_image` 가 있으면 켄번즈, 없으면 단색 카드로 자동 대체됩니다.
+> - **출처 표기**: 실사 배경을 쓰면 `dist/{slug}-meta.txt` 끝에 `[배경 출처]`가 자동으로 붙습니다.
+>   업로드할 때 설명란 끝에 **`영상: Pexels`** 한 줄을 넣어 주세요(Pexels 이용 가이드).
+> - 저장소에 넣는 BGM·이미지는 **CC0/퍼블릭도메인 또는 직접 만든 것**만 쓰고, `assets/bgm/README.md` 에 출처를 적어 주세요.
+
+### Pexels API 키 (무료, 실사 영상 배경을 켜는 스위치)
+
+1. https://www.pexels.com/api/ 에서 무료 계정으로 로그인 → **Your API Key** 확인
+2. 저장소 **Settings → Secrets and variables → Actions → New repository secret**
+   - Name: `PEXELS_API_KEY` / Secret: 발급받은 키
+3. 워크플로의 렌더 단계 `env:` 에 `PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}` 한 줄 추가
+   (워크플로 파일은 GitHub 웹에서 직접 수정 — `UPGRADE_SPEC.md` 부록 B)
 
 ---
 
@@ -101,6 +181,8 @@ python3 render.py scripts/sample-hometown-tax.json
 
 - 폰트를 직접 지정하려면: `SHORTS_FONT=/경로/NotoSansKR-Bold.ttf python3 render.py ...` 또는 `--font`
 - `build/{slug}/` 에 장면별 프레임(png)·음성(mp3)·클립(mp4)이 남아 확인용으로 쓸 수 있습니다.
+- 실사 배경: `PEXELS_API_KEY=키 python3 render.py ...`. 네트워크 없이 폴백만 보려면 `--no-stock` 또는 `SHORTS_NO_STOCK=1`
+- 테스트 명령은 `tests/README.md` 에 있습니다.
 
 ---
 
@@ -112,14 +194,19 @@ python3 render.py scripts/sample-hometown-tax.json
 | 한글이 네모(□)로 나옴 | `fonts-noto-cjk` 설치 단계가 빠졌는지 확인 |
 | 자막이 화면 밖으로 잘림 | `narration` 이 너무 김. 문장을 나누거나 장면을 추가 |
 | 워크플로가 안 돌아감 | 커밋 경로가 `scripts/*.json` 인지, `main` 브랜치인지 확인 |
+| 실사 배경 대신 단색/켄번즈가 나옴 | 로그의 `[bg]` 줄 확인. `PEXELS_API_KEY 없음`이면 Secret 등록·워크플로 env 추가, `결과 0`이면 `bg_query` 를 바꿔 보세요 |
+| `scripts/새파일.json` 을 올렸는데 샘플이 렌더됨 | push 트리거에는 입력값이 없어 항상 샘플을 렌더합니다. **Run workflow** 로 경로를 지정하거나 `UPGRADE_SPEC.md` 부록 B 적용 |
 
 ---
 
 ## 구조
 
 ```
-render.py                          # 렌더링 본체
-scripts/sample-hometown-tax.json   # 2026 고향사랑기부 20만 원 4장면 샘플
+render.py                          # 렌더링 본체 (V1 카드 + V2 실사 배경)
+scripts/*.json                     # 대본
+assets/bgm/README.md               # BGM 넣을 때 출처·라이선스 기록
+tests/fixtures/                    # V1 회귀·V2 폴백 테스트 대본과 테스트 이미지
+UPGRADE_SPEC.md                    # V2 설계서
 .github/workflows/render-shorts.yml
 requirements.txt
 dist/                              # 결과물 (git 제외)

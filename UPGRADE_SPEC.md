@@ -4,7 +4,7 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 문서 버전 | v1.0 (2026-12-07) |
+| 문서 버전 | v1.1 (2026-12-07, 구현 반영 — 변경점은 부록 E) |
 | 대상 저장소 | `rejoice0809/shorts-factory` (public) |
 | 기준 커밋 | `1f1bbbb` — `feat: 2026 MAMA·아기공룡 둘리 역주행 45초 쇼츠 대본 추가` |
 | 기준 파일 | `render.py`(541줄), `requirements.txt`, `README.md`, `scripts/2026-mama-dooly.json`, `.github/workflows/render-shorts.yml` |
@@ -138,7 +138,7 @@ dist/{slug}.mp4  (1080×1920 · 30fps · H.264 yuv420p · AAC 48k · faststart)
 | `bg_overlay` | float | `0.45` | 전면 스크림 알파(0~0.8) |
 | `bg_fallback` | `"ken_burns"` \| `"solid"` | `"ken_burns"` | 실사 배경 실패 시 폴백(이미지가 있을 때만 ken_burns) |
 
-> **"V2 대본"의 정의**: `scenes[]` 중 **한 장면이라도** `bg_type` / `bg_query` / `bg_image` 중 하나를 가진 대본.
+> **"V2 대본"의 정의**: `scenes[]` 중 **한 장면이라도** `bg_type` / `bg_query` / `bg_image` / `bg_video_url` 중 하나를 가진 대본.
 > 아무 장면도 안 가지면 **완전한 V1**로 취급하고 §6.1의 레거시 경로만 탄다(코드 경로 자체가 다르다).
 
 ### 3.2 장면(scene) 신규 키 — 전부 선택
@@ -274,20 +274,21 @@ Query:
 - `Video` = `id, width, height, url, image, duration(초), user{name,url}, video_files[], video_pictures[]`
 - `video_files[]` = `{id, quality("hd"|"sd"|"hls"), file_type("video/mp4"|…), width, height, fps, link}`
   → **`quality == "hls"`이거나 `width`/`height`가 `null`인 항목은 반드시 제외**(문서 예시에 실제로 존재)
+- 이 저장소는 퍼블릭이다. Pexels 키는 `PEXELS_API_KEY` 환경변수로만 읽고 로그에 남기지 않는다.
 - 쿼터: **시간당 200회 / 월 20,000회**. 응답 헤더 `X-Ratelimit-Remaining`을 로그에 남긴다.
   대본 1편 = 요청 5~6회이므로 하루 20편을 돌려도 여유롭다.
 
 #### 4.3.2 선택 알고리즘 (결정적)
 
 ```python
-def pick_video_file(video: dict, need_sec: float) -> dict | None:
+def pick_video_file(video: dict, min_height: int = 1280) -> dict | None:
     if video.get("duration", 0) < 3:                      # 3초 미만 컷은 루프가 티가 난다
         return None
     files = [f for f in video["video_files"]
              if f.get("file_type") == "video/mp4"
              and f.get("quality") in ("hd", "sd")
              and f.get("width") and f.get("height")
-             and f["height"] >= 1280]                      # 세로 720p 이상
+             and f["height"] >= min_height]                # 세로 검색 1280(세로 720p) · 가로 재검색 1080
     if not files:
         return None
     # 9:16(0.5625)에 가까운 순 → 해상도 낮은 순(다운로드량) → id 순  (결정적 정렬)
@@ -302,6 +303,7 @@ def pick_video_file(video: dict, need_sec: float) -> dict | None:
 3. 후보를 앞에서부터 훑어 `pick_video_file()`이 성공하는 첫 영상 채택.
    같은 쿼리로 여러 장면이 겹치면 **이미 쓴 id는 건너뛴다**(같은 클립 반복 방지).
 4. `total_results == 0` 또는 후보 없음 → **orientation 없이 1회 재검색**(`bg_fit=crop` 유지, 로그에 "가로 소스 크롭" 기록).
+   가로 소스는 높이 1280을 넘는 파일이 드물어(대부분 1920×1080) 재검색에서는 `min_height=1080`을 쓴다.
 5. 그래도 없으면 폴백(§3.4).
 
 #### 4.3.3 다운로드·캐시
@@ -329,8 +331,8 @@ ffmpeg -y -loglevel error \
   -stream_loop -1 -i {seed} \
   -filter_complex "
     [0:v]scale=1080:1920:force_original_aspect_ratio=increase,
-         crop=1080:1920,setsar=1,fps=30,
-         setpts=PTS/{bg_speed}
+         crop=1080:1920,setsar=1,
+         setpts=PTS/{bg_speed},fps=30
     [bg]" \
   -map "[bg]" -an -t {sec_plus_T} \
   -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p {clip_bg}
@@ -339,6 +341,7 @@ ffmpeg -y -loglevel error \
 - `{seed}`는 **in-point를 미리 잘라 둔 로컬 파일**이다(아래 in-point 규칙). `-stream_loop -1`은 입력 앞에 둔다.
 - `-an`으로 원음을 반드시 제거한다(음성은 edge-tts만).
 - `bg_speed != 1.0`이면 `setpts`로 배속. 배속하면 길이가 `1/speed`배가 되므로 `-stream_loop`가 계속 채운다.
+  **`setpts` 다음에 `fps=30`** 을 둔다(반대 순서면 배속 후 타임스탬프가 30fps 격자를 벗어나 가변 프레임레이트가 된다).
 - `bg_fit: "blur"`면 위 `[0:v]`를 다음으로 교체(가로 소스가 세로 화면을 못 채울 때):
 
 ```
@@ -395,6 +398,8 @@ ffmpeg -y -loglevel error -i {image} \
 | `pan_right` | `1.12` 고정 | `(iw-iw/zoom)*(on/(N-1))` | 중앙 |
 
 - `bg_image`가 `http(s)://`면 `build/{slug}/bg/img_NN.{ext}`로 1회 다운로드(§4.3.3의 `download()` 재사용, `max_mb=12`). 실패 시 폴백.
+- 9:16이 아닌 이미지는 zoompan 전에 `place_cover(img, 1440, 2560, bg_fit)`로 채운다(`bg_fit: blur`면 흐린 배경 위에 원본 전체).
+- 로컬 `bg_image`·`bgm`은 **저장소 상대 경로만** 허용한다(절대경로·`..` 거부).
 
 ### 4.5 텍스트 레이어 분리 (가독성의 핵심)
 
@@ -402,15 +407,18 @@ ffmpeg -y -loglevel error -i {image} \
 **스크림 + 텍스트를 투명 PNG 한 장으로** 만들어 배경 위에 `overlay`로 얹는다. PNG 1장이므로 필터도 1개, 속도도 그대로다.
 
 ```python
-def draw_overlay(scene, idx, total, footer, overlay_alpha=0.45) -> Image:  # RGBA
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    # ① 전면 스크림: (0,0,0, int(255*overlay_alpha))
-    # ② 상단 0~420px: 추가 0.15 알파 그라데이션 (진행바 대비)
-    # ③ 하단 1350~1920px: 0 → 0.30 추가 알파 그라데이션 (자막상자 뒤)
-    # ④ 이후 draw_progress / draw_badge / 제목 / 구분선 / 보조문구 / 자막상자 / 푸터
-    #    → 현재 draw_frame()의 3)~5) 블록을 그대로 복사해 img 위에 그린다
+def draw_overlay(scene, idx, total, footer, overlay_alpha=0.45) -> Image:  # 프리멀티플라이드 RGBA
+    # ① 스크림 알파: scrim_layer(alpha) — 전면 alpha + 상단 0~420px 0.15→0 + 하단 1350~1920px 0→0.30
+    # ② draw_text_layers()를 검정 불투명 캔버스와 흰 불투명 캔버스에 한 번씩 그린다
+    #    검정 결과 = 글자색×글자알파, (흰 결과 − 검정 결과) = 255×(1−글자알파)
+    # ③ 최종 알파 = 1 − (1−글자알파)(1−스크림알파), 색 = 검정 결과(프리멀티플라이드)
     return img
 ```
+
+- **왜 프리멀티플라이드인가(구현 중 확인)**: Pillow `ImageDraw(img, "RGBA")`로 투명 캔버스에 반투명 색(제목 그림자 110,
+  자막상자 180, 푸터 110 등)을 바로 그리면 투명 픽셀의 검정과 섞인 색이 그대로 남아 실사 위에서 더 어둡게 보인다.
+  검정/흰 두 번 그리기로 글자 알파를 정확히 복원하고, `compose_scene()`은 `overlay=...:alpha=premultiplied`로 합성한다.
+  검증: 같은 그라데이션 배경에서 `draw_frame()` 결과와 오버레이 합성 결과의 SSIM 0.998(yuv420 인코딩 오차 수준).
 
 - 기존 `draw_frame()`은 **삭제하지 않는다.** `solid` 장면과 V1 경로가 계속 쓴다.
 - 공통 그리기 코드는 `draw_text_layers(img, scene, idx, total, footer)`로 추출해
@@ -446,7 +454,7 @@ ffmpeg -y -loglevel error -i {in.mp3} -af "
 
 ```python
 T = 0.3 if transition == "fade" else 0.0
-clip_len[i] = sec[i] + T          # 각 클립을 T만큼 여유 있게 만든다
+clip_len[i] = sec[i] + T          # 각 클립을 T만큼 여유 있게 만든다 (마지막 클립은 sec — 어차피 잘린다)
 offset[i]   = sum(sec[0..i])      # i번째 xfade 시작 시각 (i=0부터)
 total       = sum(sec)
 ```
@@ -465,15 +473,21 @@ ffmpeg -y -loglevel error -i c1.mp4 -i c2.mp4 -i c3.mp4 -filter_complex "
 - **`settb=AVTB`를 각 입력에 반드시 넣는다.** 없으면 `First input link main timebase do not match`로 실패하는 경우가 있다.
 - 클립이 1개면 xfade를 타지 않는다(그냥 복사).
 
-오디오:
+오디오 (v1.1 변경 — acrossfade 대신 잘라 이어붙이기):
 ```bash
 ... -filter_complex "
- [0:a][1:a]acrossfade=d=0.3:c1=tri:c2=tri[a1];
- [a1][2:a]acrossfade=d=0.3:c1=tri:c2=tri[a]
+ [0:a]atrim=0:3.0,asetpts=PTS-STARTPTS[a0];
+ [1:a]atrim=0:4.0,asetpts=PTS-STARTPTS[a1];
+ [2:a]atrim=0:5.0,asetpts=PTS-STARTPTS[a2];
+ [a0][a1][a2]concat=n=3:v=0:a=1[a]
 " -map "[a]" -t 12 ...
 ```
 
 - 각 클립의 음성은 `apad`로 `sec+T`까지 무음 패딩한다(현재 `build_clip()`의 `apad,atrim`을 길이만 바꿔 재사용).
+- **acrossfade를 쓰지 않는 이유**: 무음 컷 후 다음 장면 음성은 0초부터 바로 시작한다. acrossfade는 그 첫 0.3초를
+  tri 곡선으로 페이드인시켜 **첫 음절이 깎인다.** 클립 i의 `sec[i]` 이후 T초는 `pad_sec` 무음 구간이라
+  `atrim=0:sec[i]`로 잘라 이어 붙이면 말소리 손실 없이 영상 xfade 타이밍(장면 i+1 시작 = offset[i])과 정확히 맞는다.
+  검증: 17.22초 대본 → 영상 17.233초 / 오디오 17.224초.
 - `transition="none"`이면 **지금의 `concat()`을 그대로** 쓴다(`-c copy`, 길이 검증 로직 포함).
 
 **전환을 쓰면 concat copy를 못 쓰므로 반드시 재인코딩된다.** 30분 타임아웃 대비 45초 영상 1회 재인코딩은 40~80초 수준으로 문제 없다. 단, `concat()`의 길이 검증(±0.6초)은 전환 경로에도 동일하게 적용한다.
@@ -483,14 +497,15 @@ ffmpeg -y -loglevel error -i c1.mp4 -i c2.mp4 -i c3.mp4 -filter_complex "
 **장면마다가 아니라 최종 단계에서 한 번** 믹싱한다(음악이 장면마다 끊기지 않게).
 
 ```bash
-ffmpeg -y -loglevel error -i joined.mp4 -i voice.m4a -i bgm.mp3 -filter_complex "
-  [2:a]aloop=loop=-1:size=2e9,volume=-22dB,afade=t=in:d=1[bg];
-  [1:a][bg]amix=inputs=2:duration=first:normalize=0[a]
+ffmpeg -y -loglevel error -i joined.mp4 -i bgm.mp3 -filter_complex "
+  [1:a]aloop=loop=-1:size=2e9,volume=-22dB,afade=t=in:d=1[bg];
+  [0:a][bg]amix=inputs=2:duration=first:normalize=0[a]
 " -map 0:v -map "[a]" -c:v copy -c:a aac -b:a 192k -ar 48000 -ac 2 \
   -movflags +faststart final.mp4
 ```
 
 - `-c:v copy` → 화질 재손실 없음. 오디오만 다시 인코딩. (로컬 검증: 12.000초 유지, h264+aac)
+- 음성은 `joined.mp4`의 오디오 트랙(`[0:a]`)을 그대로 쓴다(별도 voice 파일을 만들지 않는다).
 - `amix`의 `normalize=0`은 ffmpeg 5.1+ 필요. ubuntu-latest(6.x) OK.
   하위 버전이면 `[1:a]volume=2[v0];[v0][bg]amix=inputs=2:duration=first[a]`로 대체(음성 −6dB 보정).
 - 끝에 `afade=t=out:st={total-1.5}:d=1.5`를 BGM 쪽에 추가한다.
@@ -556,7 +571,7 @@ ffmpeg -y -loglevel error \
   -i {bg_clip} -i {overlay.png} -i {mp3} \
   -filter_complex "
     [0:v]scale=1080:1920,setsar=1,fps=30[bg];
-    [bg][1:v]overlay=0:0:format=auto,format=yuv420p[v];
+    [bg][1:v]overlay=0:0:format=auto:alpha=premultiplied,format=yuv420p[v];
     [2:a]aresample=48000,apad,atrim=0:{len}[a]
   " -map "[v]" -map "[a]" -t {len} \
   -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p \
@@ -657,7 +672,9 @@ Pexels 가이드라인(2026-12 확인): 콘텐츠는 무료 사용 가능하나 
 | `v2-kenburns.json` | 2장면, `bg_image` 로컬 PNG 2개 |
 | `v2-stock.json` | 2장면, `bg_query` (네트워크 필요) |
 | `v2-mixed.json` | solid / ken_burns / stock / 폴백유도(엉터리 query) 4장면 |
-| `assets/test/*.png` | 1440×2560 테스트 이미지 2장 (Pillow로 생성, 100KB 이하) |
+| `assets/*.png` | 테스트 이미지 2장: 1440×2560 세로 1장 + 2560×1440 가로 1장(`bg_fit: blur` 확인용). Pillow로 생성, 100KB 이하 |
+| `assets/bgm-tone.mp3` | 8초 사인파 테스트 BGM(직접 생성, 저작권 없음) |
+| `v2-bgm.json` | `v2-kenburns` + `bgm` (BGM 볼륨 확인용) |
 
 > 픽스처를 `scripts/` 아래에 두지 않는 이유: 워크플로 push 트리거(`scripts/*.json`)가 테스트 커밋마다
 > 렌더를 돌려 Actions 시간을 낭비한다. `scripts/_fixtures/`도 `scripts/*.json` 글롭에 걸리지 않지만,
@@ -816,3 +833,17 @@ ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_r
 - ffmpeg `zoompan`: https://ffmpeg.org/ffmpeg-filters.html#zoompan
 - ffmpeg `xfade` / `acrossfade`: https://ffmpeg.org/ffmpeg-filters.html#xfade , https://ffmpeg.org/ffmpeg-filters.html#acrossfade
 - ffmpeg `silenceremove`: https://ffmpeg.org/ffmpeg-filters.html#silenceremove
+
+## 부록 E. v1.1 구현 반영 변경점
+
+| 위치 | v1.0 | v1.1 (구현) | 이유 |
+| --- | --- | --- | --- |
+| §3.1 V2 판정 | bg_type/bg_query/bg_image | + `bg_video_url` | URL만 고정한 장면도 실사 배경이어야 함 |
+| §4.3.2 가로 재검색 | height ≥ 1280 | 재검색은 height ≥ 1080 | 가로 소스는 대부분 1920×1080이라 1280 조건이면 재검색이 무의미 |
+| §4.3.4 배속 | `fps=30,setpts` | `setpts,fps=30` | 배속 후 30fps 격자 유지 |
+| §4.4 이미지 채우기 | — | `place_cover()`로 9:16 채움, `bg_fit` 적용 | 가로 이미지 대응 |
+| §4.5 오버레이 | 투명 RGBA에 직접 그리기 | 검정/흰 2회 그리기 → 프리멀티플라이드 RGBA | 반투명 요소가 실사 위에서 어두워지는 문제 |
+| §4.7 마지막 클립 | sec+T | sec | 어차피 `-t sum(sec)`로 잘림 |
+| §4.7 오디오 | acrossfade | 클립별 `atrim=0:sec` + concat | 다음 장면 첫 음절 페이드 손실 방지 |
+| §4.8 BGM 입력 | joined.mp4 + voice.m4a + bgm | joined.mp4 + bgm | 음성은 joined 오디오 그대로 |
+| §10.1 테스트 이미지 | `assets/test/` | `tests/fixtures/assets/` | 테스트 자산을 테스트 폴더에 모음 |
