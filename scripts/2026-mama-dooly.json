@@ -52,7 +52,7 @@
       "bg_type": "stock_video",
       "bg_query": "vintage television",
       "bg_fit": "crop",
-      "bg_pixabay_id": 30355
+      "bg_video_url": "https://cdn.pixabay.com/video/2019/12/19/30355-380729035_large.mp4"
     },
     {
       "badge": "둘리의 시간여행 장치",
