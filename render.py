@@ -59,6 +59,9 @@ SCRIM_BASE = 0.45          # 전면 검정 알파
 SCRIM_TOP = 0.15           # 상단 0~420px 추가 알파(위로 갈수록 진함)
 SCRIM_BOTTOM = 0.30        # 하단 1350~1920px 추가 알파(아래로 갈수록 진함)
 SCRIM_MAX = 0.8
+PEXELS_SEARCH = "https://api.pexels.com/v1/videos/search"   # 구 경로 /videos/ 는 폐기 예정
+STOCK_MAX_MB = 40          # 실사 클립 1개 다운로드 상한
+STOCK_SEED_SEC = 4         # bg_start 가 있을 때 잘라 둘 seed 길이
 KB_ZOOM = 0.15             # ken_burns 줌 변화량
 KB_PAN_ZOOM = 1.12         # ken_burns 패닝 시 고정 줌
 
@@ -406,6 +409,127 @@ def _ken_burns_plan(scene: dict, work: Path, idx: int) -> BgPlan | None:
     return BgPlan("ken_burns", image=path, zoom=zoom, fit=fit, credit=credit)
 
 
+def pick_video_file(video: dict, min_height: int = 1280) -> dict | None:
+    """Pexels 영상 1개에서 쓸 mp4 파일을 결정적으로 고른다 (UPGRADE_SPEC §4.3.2).
+
+    hls 항목·width/height 가 null 인 항목은 제외. 9:16 에 가까운 순 → 해상도 낮은 순 → id 순.
+    """
+    if (video.get("duration") or 0) < 3:          # 3초 미만 컷은 루프가 티가 난다
+        return None
+    files = [f for f in video.get("video_files") or []
+             if f.get("file_type") == "video/mp4"
+             and f.get("quality") in ("hd", "sd")
+             and f.get("width") and f.get("height") and f.get("link")
+             and f["height"] >= min_height]          # 세로 검색 1280(세로 720p) · 가로 재검색 1080
+    if not files:
+        return None
+    files.sort(key=lambda f: (abs(f["width"] / f["height"] - 9 / 16), f["height"], f.get("id") or 0))
+    return files[0]
+
+
+def fetch_pexels(query: str, used_ids: set[int], idx: int,
+                 prefer_id: int | None = None) -> tuple[dict, dict] | None:
+    """Pexels Videos 검색 → (video, file). 429/401·타임아웃은 재시도 없이 None (쿼터 보호)."""
+    key = os.environ.get("PEXELS_API_KEY", "").strip()
+    if not key:
+        return None
+    try:
+        import requests
+    except ImportError:
+        log(f"s{idx} requests 미설치(pip install -r requirements.txt) → 폴백", "bg")
+        return None
+
+    def search(portrait: bool) -> list[dict] | None:
+        params = {"query": query, "size": "medium", "per_page": 15, "page": 1}
+        if portrait:
+            params["orientation"] = "portrait"
+        try:
+            res = requests.get(PEXELS_SEARCH, params=params, headers={"Authorization": key}, timeout=(10, 30))
+        except Exception as exc:  # noqa: BLE001
+            log(f"s{idx} Pexels 요청 실패({type(exc).__name__}) → 폴백", "bg")
+            return None
+        remain = res.headers.get("X-Ratelimit-Remaining")
+        if res.status_code != 200:
+            log(f"s{idx} Pexels {res.status_code} → 폴백", "bg")
+            return None
+        try:
+            videos = res.json().get("videos") or []
+        except ValueError:
+            log(f"s{idx} Pexels 응답 해석 실패 → 폴백", "bg")
+            return None
+        log(f"s{idx} Pexels '{query}' {'세로' if portrait else '전체'} {len(videos)}건"
+            + (f" · 남은 요청 {remain}" if remain is not None else ""), "bg")
+        return videos
+
+    for portrait in (True, False):
+        videos = search(portrait)
+        if videos is None:
+            return None                            # 429/401/네트워크 → 재시도 없이 폴백
+        if prefer_id:
+            videos = sorted(videos, key=lambda v: v.get("id") != prefer_id)   # 안정 정렬: 일치 항목만 앞으로
+        for v in videos:
+            if v.get("id") in used_ids:
+                continue                           # 같은 클립 반복 방지
+            f = pick_video_file(v, 1280 if portrait else 1080)
+            if f:
+                if not portrait:
+                    log(f"s{idx} 세로 결과 없음 → 가로 소스 크롭(pexels:{v.get('id')})", "bg")
+                return v, f
+    log(f"s{idx} '{query}' 결과 0 → 폴백", "bg")
+    return None
+
+
+def _stock_plan(scene: dict, work: Path, idx: int, used_ids: set[int]) -> BgPlan | None:
+    """stock_video 장면의 클립을 준비한다(검색·다운로드·in-point). 실패하면 None."""
+    url = str(scene.get("bg_video_url") or "").strip()
+    credit = ""
+    vid = None
+    if url:
+        if not _is_url(url):
+            log(f"s{idx} bg_video_url 이 URL 이 아님 → 폴백", "bg")
+            return None
+        credit = f"Pexels · {url}" if "pexels.com" in url else url
+    else:
+        query = str(scene.get("bg_query") or "").strip()
+        if not query:
+            log(f"s{idx} bg_query 없음 → 폴백", "bg")
+            return None
+        if not os.environ.get("PEXELS_API_KEY", "").strip():
+            log(f"s{idx} PEXELS_API_KEY 없음 → 폴백", "bg")
+            return None
+        try:
+            prefer = int(scene["bg_pexels_id"]) if scene.get("bg_pexels_id") else None
+        except (TypeError, ValueError):
+            prefer = None
+        got = fetch_pexels(query, used_ids, idx, prefer)
+        if not got:
+            return None
+        video, file = got
+        url, vid = file["link"], video.get("id")
+        user = (video.get("user") or {}).get("name") or "Pexels"
+        page = video.get("url") or f"https://www.pexels.com/video/{vid}/"
+        credit = f"Pexels · {user} · {page}"
+
+    dest = work / "bg" / f"stock_{idx:02d}.mp4"
+    t0 = time.time()
+    if not download(url, dest, max_mb=STOCK_MAX_MB, idx=idx):
+        return None
+    try:
+        run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+             "-of", "csv=p=0", str(dest)])
+    except subprocess.CalledProcessError:
+        log(f"s{idx} 디코드 실패 → 폴백", "bg")
+        return None
+    if vid is not None:
+        used_ids.add(vid)
+    log(f"s{idx} stock {dest.stat().st_size / 1_048_576:.1f}MB / {time.time() - t0:.1f}s / "
+        f"{('pexels:' + str(vid)) if vid else url[:60]}", "bg")
+    fit = "blur" if str(scene.get("bg_fit", "")).strip().lower() == "blur" else "crop"
+    return BgPlan("stock_video", video=dest, fit=fit, credit=credit,
+                  speed=_num(scene.get("bg_speed"), 1.0, 0.5, 2.0),
+                  start=_num(scene.get("bg_start"), 0.0, 0.0, 3600.0))
+
+
 def _fallback_plan(scene: dict, work: Path, idx: int, fallback: str) -> BgPlan:
     """실사 배경 실패 시: bg_image 가 있고 bg_fallback=ken_burns 면 ken_burns, 아니면 solid."""
     if fallback == "ken_burns" and scene.get("bg_image"):
@@ -423,7 +547,12 @@ def resolve_bg(scene: dict, work: Path, idx: int, used_ids: set[int],
     try:
         kind = _bg_kind(scene, idx)
         if kind == "stock_video":
-            log(f"s{idx} stock_video 는 아직 지원하지 않음 → 폴백", "bg")
+            if no_stock:
+                log(f"s{idx} 실사 배경 끔(--no-stock / SHORTS_NO_STOCK) → 폴백", "bg")
+            else:
+                plan = _stock_plan(scene, work, idx, used_ids)
+                if plan:
+                    return plan
             return _fallback_plan(scene, work, idx, fallback)
         if kind == "ken_burns":
             return _ken_burns_plan(scene, work, idx) or BgPlan("solid", credit=SOLID_CREDIT)
@@ -696,6 +825,25 @@ def make_bg_clip(plan: BgPlan, length: float, work: Path, idx: int) -> Path | No
                   f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={W}x{H}:fps={FPS}[v]")
             run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
                  "-filter_complex", vf, "-map", "[v]", "-t", f"{length:.3f}", *enc, str(out)])
+        elif plan.kind == "stock_video" and plan.video:
+            seed = plan.video
+            if plan.start > 0:
+                # -ss 와 -stream_loop 를 함께 쓰면 첫 회차만 in-point 가 적용된다 → 구간을 먼저 잘라 seed 로 루프
+                seed = work / "bg" / f"seed_{idx:02d}.mp4"
+                run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{plan.start:.3f}", "-i", str(plan.video),
+                     "-t", str(STOCK_SEED_SEC), "-an", *enc, str(seed)])
+                if duration(seed) < 0.5:
+                    raise ValueError(f"bg_start {plan.start}초 이후 영상이 없음")
+            if plan.fit == "blur":
+                head = (f"[0:v]split=2[a][b];"
+                        f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},gblur=sigma=28[bgf];"
+                        f"[b]scale={W}:-2[fg];[bgf][fg]overlay=(W-w)/2:(H-h)/2,setsar=1")
+            else:
+                head = f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+            # 배속(setpts)을 먼저 하고 fps 로 30fps 격자에 맞춘다(반대 순서면 출력이 가변 프레임레이트가 된다)
+            vf = f"{head},setpts=PTS/{plan.speed:g},fps={FPS}[v]"
+            run(["ffmpeg", "-y", "-loglevel", "error", "-stream_loop", "-1", "-i", str(seed),
+                 "-filter_complex", vf, "-map", "[v]", "-an", "-t", f"{length:.3f}", *enc, str(out)])
         else:
             return None
         got = duration(out)
@@ -919,6 +1067,8 @@ def main() -> None:
     ap.add_argument("script", help="대본 JSON 경로 (예: scripts/sample-hometown-tax.json)")
     ap.add_argument("--font", help="폰트 파일 경로 강제 지정")
     ap.add_argument("--no-build-clean", action="store_true", help="build 폴더를 비우지 않음")
+    ap.add_argument("--no-stock", action="store_true",
+                    help="Pexels 실사 배경을 시도하지 않고 폴백으로 렌더 (SHORTS_NO_STOCK=1 과 같음)")
     args = ap.parse_args()
 
     global FONT_PATH
@@ -951,7 +1101,8 @@ def main() -> None:
 
     out = DIST / f"{slug}.mp4"
     if is_v2_script(scenes):
-        tts_done = render_v2(script, work, out)
+        no_stock = args.no_stock or os.environ.get("SHORTS_NO_STOCK", "").strip() not in ("", "0")
+        tts_done = render_v2(script, work, out, no_stock)
     else:
         tts_done = render_v1(script, work, out)
     write_meta(script, out, duration(out))
