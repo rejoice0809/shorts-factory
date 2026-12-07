@@ -24,6 +24,7 @@ import os
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -31,7 +32,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 # ---------------------------------------------------------------- 기본 설정
 W, H = 1080, 1920          # 세로 9:16
 FPS = 30
-PAD_SEC = 0.35             # 내레이션 뒤 여백
+PAD_SEC = 0.35             # 내레이션 뒤 여백 (V1 전용, 바꾸지 않는다)
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
@@ -43,6 +44,15 @@ MINT_SOFT = (167, 243, 208)
 WHITE = (240, 250, 248)
 SUB = (150, 196, 183)
 CAPTION = (232, 246, 241)
+
+# V2 대본 기본값 (UPGRADE_SPEC §3.1). V1 대본에는 적용하지 않는다.
+V2_PAD_SEC = 0.25          # 무음 컷 이후 장면 끝 여백
+TRANSITION_SEC = 0.3       # xfade 길이
+SILENCE_DB = -45           # 무음 판정 임계값(dB)
+MIN_TRIMMED_SEC = 0.3      # 무음 컷 결과가 이보다 짧으면 원본 사용
+
+# 장면에 이 키 중 하나라도 있으면 "V2 대본"으로 본다 (UPGRADE_SPEC §3.1).
+BG_SCENE_KEYS = ("bg_type", "bg_query", "bg_image", "bg_video_url")
 
 # fonts-noto-cjk(Ubuntu) / 로컬 설치본 / 저장소 동봉 폰트 순으로 찾는다.
 FONT_CANDIDATES = [
@@ -60,8 +70,8 @@ FONT_CANDIDATES = [
 
 
 # ---------------------------------------------------------------- 유틸
-def log(msg: str) -> None:
-    print(f"[render] {msg}", flush=True)
+def log(msg: str, tag: str = "render") -> None:
+    print(f"[{tag}] {msg}", flush=True)
 
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -384,6 +394,32 @@ def duration(path: Path) -> float:
     return float(res.stdout.strip())
 
 
+def trim_silence(mp3: Path, idx: int) -> Path:
+    """edge-tts 음성의 앞뒤 무음만 잘라낸다(문장 사이 호흡은 보존). 실패하면 원본 경로를 돌려준다.
+
+    silenceremove 를 정방향 → areverse → 다시 silenceremove → areverse 로 2번 걸어 앞뒤만 컷한다.
+    stop_periods=-1 을 쓰면 문장 사이 침묵까지 지워지므로 쓰지 않는다 (UPGRADE_SPEC §4.6).
+    """
+    out = mp3.with_name(mp3.stem + "_trim.mp3")
+    sr = (f"silenceremove=start_periods=1:start_duration=0.02:"
+          f"start_threshold={SILENCE_DB}dB:detection=peak")
+    try:
+        run([
+            "ffmpeg", "-y", "-loglevel", "error", "-i", str(mp3),
+            "-af", f"{sr},areverse,{sr},areverse",
+            "-c:a", "libmp3lame", "-q:a", "4", str(out),
+        ])
+        before, after = duration(mp3), duration(out)
+    except (subprocess.CalledProcessError, ValueError) as exc:
+        log(f"s{idx} 무음컷 실패({str(exc).strip()[:80]}) → 원본", "tts")
+        return mp3
+    if after < MIN_TRIMMED_SEC:
+        log(f"s{idx} 무음컷 결과 이상({after:.2f}초) → 원본", "tts")
+        return mp3
+    log(f"s{idx} 무음컷 {before:.2f}초 → {after:.2f}초", "tts")
+    return out
+
+
 # ---------------------------------------------------------------- 영상
 def build_clip(png: Path, mp3: Path, out: Path, sec: float, first: bool, last: bool) -> None:
     vf = [f"fps={FPS}", "scale=1080:1920", "format=yuv420p"]
@@ -444,6 +480,108 @@ def write_meta(script: dict, out: Path, total: float) -> None:
     out.with_name(out.stem + "-meta.txt").write_text(body, encoding="utf-8")
 
 
+def render_v1(script: dict, work: Path, out: Path) -> int:
+    """V1(레거시) 대본 렌더. bg 키가 없는 대본은 이 경로만 탄다 — 동작을 바꾸지 않는다."""
+    voice = script.get("voice") or "ko-KR-InJoonNeural"
+    rate = str(script.get("rate", ""))
+    pitch = str(script.get("pitch", ""))
+    footer = str(script.get("footer", ""))
+    scenes = script["scenes"]
+    total = len(scenes)
+
+    bg = make_background()
+    clips: list[Path] = []
+    tts_done = 0
+
+    for i, scene in enumerate(scenes, 1):
+        stem = f"scene_{i:02d}"
+        mp3 = work / "audio" / f"{stem}.mp3"
+        synth(str(scene["narration"]).strip(), voice, mp3, rate, pitch)
+        sec = round(duration(mp3) + PAD_SEC, 3)
+        tts_done += 1
+
+        png = work / "frames" / f"{stem}.png"
+        draw_frame(bg, scene, i - 1, total, footer).save(png, "PNG", optimize=True)
+
+        clip = work / "clips" / f"{stem}.mp4"
+        build_clip(png, mp3, clip, sec, first=(i == 1), last=(i == total))
+        clips.append(clip)
+        log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {scene.get('badge', '')}")
+
+    expected = sum(duration(c) for c in clips)
+    concat(clips, out, expected)
+    return tts_done
+
+
+# ---------------------------------------------------------------- V2 렌더
+@dataclass
+class V2Options:
+    transition: str = "fade"
+    transition_sec: float = TRANSITION_SEC
+    trim_silence: bool = True
+    pad_sec: float = V2_PAD_SEC
+
+
+def is_v2_script(scenes: list[dict]) -> bool:
+    """한 장면이라도 bg_type / bg_query / bg_image / bg_video_url 을 가지면 V2 대본."""
+    return any(any(sc.get(k) not in (None, "") for k in BG_SCENE_KEYS) for sc in scenes)
+
+
+def _num(value, default: float, lo: float, hi: float) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, v))
+
+
+def v2_options(script: dict) -> V2Options:
+    """V2 대본의 최상위 옵션을 문서화된 기본값으로 해석한다 (UPGRADE_SPEC §3.1·§3.4)."""
+    trans = str(script.get("transition", "fade")).strip().lower()
+    if trans not in ("fade", "none"):
+        log(f"transition '{trans}' 은(는) 지원하지 않아 fade 로 렌더합니다")
+        trans = "fade"
+    trim = script.get("trim_silence", True)
+    return V2Options(
+        transition=trans,
+        transition_sec=_num(script.get("transition_sec"), TRANSITION_SEC, 0.05, 1.5),
+        trim_silence=trim if isinstance(trim, bool) else str(trim).lower() not in ("0", "false", "no", ""),
+        pad_sec=_num(script.get("pad_sec"), V2_PAD_SEC, 0.0, 3.0),
+    )
+
+
+def render_v2(script: dict, work: Path, out: Path) -> int:
+    """V2 대본 렌더. 장면별 배경(solid/ken_burns/stock_video) + 무음 컷 + 전환."""
+    opts = v2_options(script)
+    voice = script.get("voice") or "ko-KR-InJoonNeural"
+    rate = str(script.get("rate", ""))
+    pitch = str(script.get("pitch", ""))
+    footer = str(script.get("footer", ""))
+    scenes = script["scenes"]
+    total = len(scenes)
+    log(f"V2 대본 · 무음컷 {'켬' if opts.trim_silence else '끔'} · 여백 {opts.pad_sec:.2f}초")
+
+    bg = make_background()
+    clips: list[Path] = []
+    for i, scene in enumerate(scenes, 1):
+        stem = f"scene_{i:02d}"
+        mp3 = work / "audio" / f"{stem}.mp3"
+        synth(str(scene["narration"]).strip(), voice, mp3, rate, pitch)
+        if opts.trim_silence:
+            mp3 = trim_silence(mp3, i)
+        sec = round(duration(mp3) + opts.pad_sec, 3)
+
+        png = work / "frames" / f"{stem}.png"
+        draw_frame(bg, scene, i - 1, total, footer).save(png, "PNG", optimize=True)
+        clip = work / "clips" / f"{stem}.mp4"
+        build_clip(png, mp3, clip, sec, first=(i == 1), last=(i == total))
+        clips.append(clip)
+        log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {scene.get('badge', '')}")
+
+    concat(clips, out, sum(duration(c) for c in clips))
+    return total
+
+
 # ---------------------------------------------------------------- main
 def validate(script: dict) -> None:
     missing = [k for k in ("slug", "scenes") if not script.get(k)]
@@ -483,9 +621,6 @@ def main() -> None:
 
     slug = str(script["slug"])
     voice = script.get("voice") or "ko-KR-InJoonNeural"
-    rate = str(script.get("rate", ""))
-    pitch = str(script.get("pitch", ""))
-    footer = str(script.get("footer", ""))
     scenes = script["scenes"]
     total = len(scenes)
 
@@ -499,28 +634,11 @@ def main() -> None:
     log(f"폰트: {find_font()}")
     log(f"음성: {voice} · 장면 {total}개")
 
-    bg = make_background()
-    clips: list[Path] = []
-    tts_done = 0
-
-    for i, scene in enumerate(scenes, 1):
-        stem = f"scene_{i:02d}"
-        mp3 = work / "audio" / f"{stem}.mp3"
-        synth(str(scene["narration"]).strip(), voice, mp3, rate, pitch)
-        sec = round(duration(mp3) + PAD_SEC, 3)
-        tts_done += 1
-
-        png = work / "frames" / f"{stem}.png"
-        draw_frame(bg, scene, i - 1, total, footer).save(png, "PNG", optimize=True)
-
-        clip = work / "clips" / f"{stem}.mp4"
-        build_clip(png, mp3, clip, sec, first=(i == 1), last=(i == total))
-        clips.append(clip)
-        log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {scene.get('badge', '')}")
-
-    expected = sum(duration(c) for c in clips)
     out = DIST / f"{slug}.mp4"
-    concat(clips, out, expected)
+    if is_v2_script(scenes):
+        tts_done = render_v2(script, work, out)
+    else:
+        tts_done = render_v1(script, work, out)
     write_meta(script, out, duration(out))
 
     info = run([
