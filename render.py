@@ -971,7 +971,7 @@ def mix_bgm(video: Path, bgm: Path, out: Path, total: float, volume_db: float = 
     return False
 
 
-def write_meta(script: dict, out: Path, total: float) -> None:
+def write_meta(script: dict, out: Path, total: float, credits: list[str] | None = None) -> None:
     tags = script.get("hashtags") or []
     tags = [t if str(t).startswith("#") else f"#{t}" for t in tags]
     total = round(total, 1)
@@ -983,6 +983,11 @@ def write_meta(script: dict, out: Path, total: float) -> None:
         f"[해시태그]\n{' '.join(tags)}\n\n"
         f"[파일]\n{out.name} · {total}초 ({mm}분 {ss}초) · 1080x1920 · {FPS}fps\n"
     )
+    if credits:
+        # V2 배경 출처 (UPGRADE_SPEC §5.2·§9). Pexels 를 썼다면 설명란 끝에 '영상: Pexels' 를 붙인다.
+        body += "\n[배경 출처]\n" + "".join(f"{i}. {c}\n" for i, c in enumerate(credits, 1))
+        if any(c.startswith("Pexels") for c in credits):
+            body += "※ 업로드 설명란 끝에 '영상: Pexels' 한 줄을 넣어 주세요.\n"
     out.with_name(out.stem + "-meta.txt").write_text(body, encoding="utf-8")
 
 
@@ -1060,7 +1065,7 @@ def v2_options(script: dict) -> V2Options:
     )
 
 
-def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> int:
+def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> tuple[int, list[BgPlan]]:
     """V2 대본 렌더. 장면별 배경(solid/ken_burns/stock_video) + 무음 컷 + 전환."""
     opts = v2_options(script)
     voice = script.get("voice") or "ko-KR-InJoonNeural"
@@ -1078,6 +1083,7 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> in
     used_ids: set[int] = set()
     clips: list[Path] = []
     secs: list[float] = []
+    plans: list[BgPlan] = []
     for i, scene in enumerate(scenes, 1):
         stem = f"scene_{i:02d}"
         first, last = i == 1, i == total
@@ -1114,12 +1120,13 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> in
             compose_scene(bg_clip, png, mp3, clip, length, sec, first, last)
         clips.append(clip)
         secs.append(sec)
+        plans.append(plan)
         log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {plan.kind} · {scene.get('badge', '')}")
 
     ref = str(script.get("bgm") or "").strip()
     if not ref:
         join_scenes(clips, secs, trans_sec, out)
-        return total
+        return total, plans
     joined = work / "joined.mp4"
     join_scenes(clips, secs, trans_sec, joined)
     bgm = repo_path(ref)
@@ -1129,10 +1136,10 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> in
         vol = _num(script.get("bgm_volume_db"), BGM_VOLUME_DB, -60.0, 0.0)
         if mix_bgm(joined, bgm, out, duration(joined), vol):
             log(f"{ref} · {vol:g}dB 믹싱 완료", "bgm")
-            return total
+            return total, plans
         log("믹싱 실패 → BGM 없이", "bgm")
     shutil.copyfile(joined, out)
-    return total
+    return total, plans
 
 
 # ---------------------------------------------------------------- main
@@ -1190,12 +1197,13 @@ def main() -> None:
     log(f"음성: {voice} · 장면 {total}개")
 
     out = DIST / f"{slug}.mp4"
+    plans: list[BgPlan] = []
     if is_v2_script(scenes):
         no_stock = args.no_stock or os.environ.get("SHORTS_NO_STOCK", "").strip() not in ("", "0")
-        tts_done = render_v2(script, work, out, no_stock)
+        tts_done, plans = render_v2(script, work, out, no_stock)
     else:
         tts_done = render_v1(script, work, out)
-    write_meta(script, out, duration(out))
+    write_meta(script, out, duration(out), [p.credit or SOLID_CREDIT for p in plans])
 
     info = run([
         "ffprobe", "-v", "error", "-select_streams", "v:0",
@@ -1204,15 +1212,18 @@ def main() -> None:
     ]).stdout.strip().replace("\n", " ")
     log(f"완료: {out} ({out.stat().st_size / 1_048_576:.1f} MB · {duration(out):.1f}초 · {info})")
     log(f"메타: {out.with_name(out.stem + '-meta.txt')}")
+    result = {
+        "slug": slug,
+        "video": str(out),
+        "meta": str(out.with_name(out.stem + "-meta.txt")),
+        "duration_sec": round(duration(out), 2),
+        "size_bytes": out.stat().st_size,
+        "scenes": tts_done,
+    }
+    if plans:                                  # V2 에서만 추가 필드(기존 필드는 그대로)
+        result["backgrounds"] = [p.kind for p in plans]
     json.dump(
-        {
-            "slug": slug,
-            "video": str(out),
-            "meta": str(out.with_name(out.stem + "-meta.txt")),
-            "duration_sec": round(duration(out), 2),
-            "size_bytes": out.stat().st_size,
-            "scenes": tts_done,
-        },
+        result,
         sys.stdout,
         ensure_ascii=False,
     )
