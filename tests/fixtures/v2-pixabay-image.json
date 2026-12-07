@@ -1,0 +1,19 @@
+{
+  "voice": "ko-KR-InJoonNeural",
+  "footer": "shorts-factory V2 테스트",
+  "hashtags": [
+    "#테스트"
+  ],
+  "slug": "v2-pixabay-image",
+  "title": "V2 Pixabay 이미지 검색 켄번즈 테스트",
+  "scenes": [
+    {
+      "badge": "이미지 검색",
+      "headline": "서울의 밤",
+      "narration": "이 장면은 Pixabay 이미지 검색으로 찾은 사진을 천천히 확대합니다.",
+      "bg_type": "ken_burns",
+      "bg_image_query": "seoul night skyline",
+      "bg_zoom": "in"
+    }
+  ]
+}

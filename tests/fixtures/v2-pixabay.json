@@ -1,0 +1,23 @@
+{
+  "voice": "ko-KR-InJoonNeural",
+  "footer": "shorts-factory V2 테스트",
+  "hashtags": [
+    "#테스트"
+  ],
+  "slug": "v2-pixabay",
+  "title": "V2 Pixabay 실사 영상 테스트",
+  "scenes": [
+    {
+      "badge": "Pixabay 1",
+      "headline": "도시의 밤",
+      "narration": "첫 번째 장면은 Pixabay 에서 찾은 도시 야경 영상입니다.",
+      "bg_query": "city night traffic"
+    },
+    {
+      "badge": "Pixabay 2",
+      "headline": "계산기와 서류",
+      "narration": "두 번째 장면은 세금 서류와 계산기 영상입니다.",
+      "bg_query": "tax form calculator desk"
+    }
+  ]
+}

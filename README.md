@@ -9,7 +9,7 @@
 
 - 음성: **edge-tts** (한국어 남성 `ko-KR-InJoonNeural` 기본)
 - 화면: **Pillow** 로 다크네이비·에메랄드 그라데이션 카드 + 상단 진행 바 + 배지 + 큰 제목 + 보조 문구 + 하단 자막
-- 배경(V2, 선택): **Pexels 무료 실사 영상** 또는 천천히 움직이는 **실사 이미지(켄번즈)** — 0원
+- 배경(V2, 선택): **Pixabay(1순위)·Pexels(2순위) 무료 실사 영상** 또는 천천히 움직이는 **실사 이미지(켄번즈)** — 0원
 - 영상: **ffmpeg** 로 장면별 클립을 이어 붙여 H.264 / AAC / 30fps / `+faststart`
 
 ---
@@ -60,7 +60,7 @@
 
 ## 1-1. 실사 배경·전환·BGM (V2, 전부 선택)
 
-장면에 `bg_type` / `bg_query` / `bg_image` / `bg_video_url` 중 **하나라도** 넣으면 그 대본은 V2로 렌더됩니다.
+장면에 `bg_type` / `bg_query` / `bg_image` / `bg_video_url` / `bg_image_query` / `bg_pixabay_id` 중 **하나라도** 넣으면 그 대본은 V2로 렌더됩니다.
 하나도 없으면 지금까지와 **완전히 같은** 단색 카드 영상이 나옵니다(기존 대본은 고칠 필요 없음).
 
 ```json
@@ -98,11 +98,14 @@
 
 | 키 | 설명 |
 | --- | --- |
-| `bg_type` | `stock_video`(실사 영상) · `ken_burns`(이미지 모션) · `solid`(기존 카드). 생략하면 `bg_query`/`bg_video_url` → stock, `bg_image` → ken_burns, 없으면 solid |
-| `bg_query` | Pexels 검색어. **영문**으로 구체적으로 (`tax form calculator desk`) |
+| `bg_type` | `stock_video`(실사 영상) · `ken_burns`(이미지 모션) · `solid`(기존 카드). 생략하면 `bg_query`/`bg_video_url` → stock, `bg_image`/`bg_image_query` → ken_burns, 없으면 solid |
+| `bg_query` | 실사 영상 검색어(Pixabay·Pexels 공용). **영문**으로 구체적으로 (`tax form calculator desk`) |
 | `bg_image` | 저장소 안 이미지 경로(`assets/images/x.jpg`) 또는 `https://` 주소. ken_burns 배경이자 실사 실패 시 폴백 |
-| `bg_video_url` | Pexels 클립 파일 주소 고정(같은 영상을 다시 뽑고 싶을 때). 있으면 검색 생략 |
-| `bg_pexels_id` | 검색 결과 중 이 id 를 우선 사용 |
+| `bg_image_query` | `bg_image` 가 없을 때 켄번즈 이미지를 **Pixabay 이미지 검색**으로 찾는 영문 검색어. 없으면 `bg_query` 를 재사용 |
+| `bg_video_url` | Pixabay/Pexels 클립 파일 주소 고정(같은 영상을 다시 뽑고 싶을 때). 있으면 검색 생략 |
+| `bg_pixabay_id` | Pixabay 검색 결과 중 이 id 를 우선 사용 |
+| `bg_pexels_id` | Pexels 검색 결과 중 이 id 를 우선 사용 |
+| `bg_provider` | 이 장면만 `pixabay` / `pexels` 로 고정(최상위 값보다 우선) |
 | `bg_start` / `bg_speed` | 클립 시작 지점(초) / 배속 0.5~2.0 |
 | `bg_zoom` | ken_burns 움직임: `in`(기본) · `out` · `pan_left` · `pan_right` |
 | `bg_fit` | 9:16 이 아닌 소스 채우기: `crop`(기본) · `blur`(흐린 배경 위에 원본 전체) |
@@ -119,15 +122,24 @@
 | `bgm` | 없음 | 저장소 안 BGM 파일 경로. 영상 전체에 한 번 깔림 |
 | `bgm_volume_db` | `-22` | 음성 대비 BGM 볼륨 |
 | `bg_overlay` | `0.45` | 실사 배경 위 어둡게 깔리는 정도(0~0.8) |
-| `bg_fallback` | `"ken_burns"` | 실사 배경 실패 시 `ken_burns`(이미지가 있을 때) 또는 `solid` |
+| `bg_fallback` | `"ken_burns"` | 실사 배경 실패 시 `ken_burns`(`bg_image` 또는 Pixabay 이미지 검색) 또는 `solid` |
+| `bg_provider` | 없음(자동) | `pixabay` / `pexels` 로 고정. 없으면 `PIXABAY_API_KEY` → `PEXELS_API_KEY` 순. 고정한 키가 없으면 다른 쪽으로 가지 않고 폴백 |
 
-> - 실사 배경은 **장식**입니다. Pexels 키가 없거나, 검색 결과가 없거나, 다운로드가 실패해도 렌더는 멈추지 않고
->   `bg_image` 가 있으면 켄번즈, 없으면 단색 카드로 자동 대체됩니다.
+> - 실사 배경은 **장식**입니다. API 키가 없거나, 검색 결과가 없거나, 다운로드가 실패해도 렌더는 멈추지 않고
+>   `bg_image`(또는 Pixabay 이미지 검색)가 있으면 켄번즈, 없으면 단색 카드로 자동 대체됩니다.
 > - **출처 표기**: 실사 배경을 쓰면 `dist/{slug}-meta.txt` 끝에 `[배경 출처]`가 자동으로 붙습니다.
->   업로드할 때 설명란 끝에 **`영상: Pexels`** 한 줄을 넣어 주세요(Pexels 이용 가이드).
+>   업로드할 때 설명란 끝에 **`영상: Pixabay`**(또는 **`영상: Pexels`**) 한 줄을 넣어 주세요(meta.txt 에 안내가 나옵니다).
 > - 저장소에 넣는 BGM·이미지는 **CC0/퍼블릭도메인 또는 직접 만든 것**만 쓰고, `assets/bgm/README.md` 에 출처를 적어 주세요.
 
-### Pexels API 키 (무료, 실사 영상 배경을 켜는 스위치)
+### API 키 (무료, 실사 배경을 켜는 스위치)
+
+| Secret 이름 | 순위 | 쓰임 |
+| --- | --- | --- |
+| `PIXABAY_API_KEY` | 1순위(권장) | 실사 영상 + 켄번즈 이미지 검색. https://pixabay.com/api/docs/ 에 로그인하면 키가 보입니다 |
+| `PEXELS_API_KEY` | 2순위 | 이미 키가 있는 경우만(신규 발급 중단). 영상만 |
+
+등록 방법은 같습니다(아래는 Pexels 예시 — 이름만 `PIXABAY_API_KEY` 로 바꾸면 됩니다). 워크플로 `env:` 에도
+`PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}` 한 줄이 있어야 합니다(`UPGRADE_SPEC.md` 부록 B.3).
 
 1. https://www.pexels.com/api/ 에서 무료 계정으로 로그인 → **Your API Key** 확인
 2. 저장소 **Settings → Secrets and variables → Actions → New repository secret**
@@ -181,7 +193,7 @@ python3 render.py scripts/sample-hometown-tax.json
 
 - 폰트를 직접 지정하려면: `SHORTS_FONT=/경로/NotoSansKR-Bold.ttf python3 render.py ...` 또는 `--font`
 - `build/{slug}/` 에 장면별 프레임(png)·음성(mp3)·클립(mp4)이 남아 확인용으로 쓸 수 있습니다.
-- 실사 배경: `PEXELS_API_KEY=키 python3 render.py ...`. 네트워크 없이 폴백만 보려면 `--no-stock` 또는 `SHORTS_NO_STOCK=1`
+- 실사 배경: `PIXABAY_API_KEY=키 python3 render.py ...`(또는 `PEXELS_API_KEY`). 네트워크 없이 폴백만 보려면 `--no-stock` 또는 `SHORTS_NO_STOCK=1`
 - 테스트 명령은 `tests/README.md` 에 있습니다.
 
 ---
@@ -194,7 +206,7 @@ python3 render.py scripts/sample-hometown-tax.json
 | 한글이 네모(□)로 나옴 | `fonts-noto-cjk` 설치 단계가 빠졌는지 확인 |
 | 자막이 화면 밖으로 잘림 | `narration` 이 너무 김. 문장을 나누거나 장면을 추가 |
 | 워크플로가 안 돌아감 | 커밋 경로가 `scripts/*.json` 인지, `main` 브랜치인지 확인 |
-| 실사 배경 대신 단색/켄번즈가 나옴 | 로그의 `[bg]` 줄 확인. `PEXELS_API_KEY 없음`이면 Secret 등록·워크플로 env 추가, `결과 0`이면 `bg_query` 를 바꿔 보세요 |
+| 실사 배경 대신 단색/켄번즈가 나옴 | 로그의 `[bg]` 줄 확인. `API 키 없음`·`PIXABAY_API_KEY 없음`이면 Secret 등록·워크플로 env 추가, `Pixabay 429`면 잠시 후 다시, `결과 0`이면 `bg_query` 를 바꿔 보세요 |
 | `scripts/새파일.json` 을 올렸는데 샘플이 렌더됨 | push 트리거에는 입력값이 없어 항상 샘플을 렌더합니다. **Run workflow** 로 경로를 지정하거나 `UPGRADE_SPEC.md` 부록 B 적용 |
 
 ---

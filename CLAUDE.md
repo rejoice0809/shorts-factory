@@ -16,7 +16,7 @@ scripts/{slug}.json
 ```
 
 - 실행 장소: **GitHub Actions** (`ubuntu-latest`). PC를 켜 둘 필요가 없다.
-- 비용: **0원**. 무료 도구만 쓴다 — edge-tts, Pillow, ffmpeg, Pexels API(무료).
+- 비용: **0원**. 무료 도구만 쓴다 — edge-tts, Pillow, ffmpeg, Pixabay API·Pexels API(무료).
 - 사용자: 정진석(@rejoice0809). 휴대폰에서 주제만 말하면 대본 작성 → 커밋 → 렌더 → 아티팩트 전달까지 자동으로 흐르게 하는 것이 목적이다.
 
 ## 2. 지금 상태 (2026-12-07)
@@ -25,10 +25,11 @@ scripts/{slug}.json
 | --- | --- |
 | 기본 파이프라인 | 동작. `#47665300345` 실행 1분 28초 성공 |
 | 대본 | `scripts/` 3개 (`sample-hometown-tax`, `2026-youtube-korea-end`, `2026-mama-dooly`) |
-| 배경 | V1 단색 카드 + V2 `stock_video`(Pexels) · `ken_burns` · `solid` (UPGRADE_SPEC v1.1 구현 완료) |
+| 배경 | V1 단색 카드 + V2 `stock_video`(Pixabay 1순위 · Pexels 2순위) · `ken_burns`(+Pixabay 이미지 검색) · `solid` (UPGRADE_SPEC v1.2 구현 완료) |
 | 전환·음성 | V2 대본만 xfade 0.3초 · 무음 컷 · 선택 BGM. V1 대본은 이전과 바이트 단위로 같은 결과 |
-| 테스트 | `tests/README.md` (V1 회귀 SSIM, V2 폴백 픽스처) |
-| 사용자 할 일 | `PEXELS_API_KEY` Secret 등록 + 워크플로 env 한 줄(스펙 부록 B) |
+| 테스트 | `tests/README.md` (V1 회귀 SSIM, V2 폴백·Pixabay 픽스처) |
+| API 키 | `PIXABAY_API_KEY`(1순위, 영상+이미지) · `PEXELS_API_KEY`(2순위, 영상). 대본 `bg_provider` 로 고정 가능 |
+| 사용자 할 일 | `PIXABAY_API_KEY` Secret 등록 + 워크플로 env 한 줄(스펙 부록 B.3) |
 
 ## 3. 최우선 문서: `UPGRADE_SPEC.md`
 
@@ -49,7 +50,7 @@ scripts/{slug}.json
 4. **`.github/workflows/` 수정 금지** — Pickle GitHub App에는 `workflows` 권한이 없다. 필요한 변경은
    사용자가 GitHub 웹에서 직접 한다. 클로드 코드가 권한을 가지고 있더라도 **먼저 물어본다**.
 5. **`build/`, `dist/`, `__pycache__/` 커밋 금지** (`.gitignore`에 있음). 결과물은 아티팩트로만 전달.
-6. **시크릿 하드코딩 금지** — `PEXELS_API_KEY` 등은 `os.environ`으로만 읽는다. 로그에 값을 찍지 않는다.
+6. **시크릿 하드코딩 금지** — `PIXABAY_API_KEY`·`PEXELS_API_KEY` 등은 `os.environ`으로만 읽는다. 로그에 값을 찍지 않는다.
 7. **배경 때문에 렌더가 실패하면 안 된다** — 네트워크·API·이미지 실패는 전부 폴백(ken_burns→solid)으로 흡수하고
    로그 한 줄만 남긴다. 종료시키는 것은 대본 오류·폰트 없음·TTS 실패뿐이다.
 8. **대본 JSON에 없는 값을 추측해서 채우지 않는다** — 필드가 없으면 문서화된 기본값을 쓴다.
