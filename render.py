@@ -902,6 +902,46 @@ def concat(clips: list[Path], out: Path, expected: float) -> None:
         tmp.replace(out)
 
 
+def join_scenes(clips: list[Path], secs: list[float], trans_sec: float, out: Path) -> None:
+    """장면 클립 이어붙이기. 전환이 없으면 V1 concat()(copy) 그대로, 있으면 xfade 재인코딩.
+
+    전환 시 i번째 클립은 sec[i]+T 초(마지막은 sec)로 만들어져 있고, i번째 xfade 는
+    offset = sum(sec[0..i]) 에서 시작한다 → 총 길이 = sum(sec) (UPGRADE_SPEC §4.7).
+    오디오는 각 클립을 sec[i] 로 잘라 이어 붙인다. 잘리는 꼬리 T초는 pad_sec 무음 구간이라
+    말소리는 잘리지 않고, acrossfade 처럼 다음 장면 첫 음절을 페이드로 깎지도 않는다.
+    """
+    total = round(sum(secs), 3)
+    if trans_sec <= 0 or len(clips) == 1:
+        concat(clips, out, sum(duration(c) for c in clips))
+        return
+    n = len(clips)
+    inputs: list[str] = []
+    for c in clips:
+        inputs += ["-i", str(c)]
+    parts = [f"[{i}:v]settb=AVTB,setpts=PTS-STARTPTS[v{i}]" for i in range(n)]
+    prev, offset = "v0", 0.0
+    for i in range(1, n):
+        offset += secs[i - 1]
+        tag = "v" if i == n - 1 else f"x{i}"
+        parts.append(f"[{prev}][v{i}]xfade=transition=fade:duration={trans_sec:g}:offset={offset:.3f}[{tag}]")
+        prev = tag
+    parts += [f"[{i}:a]atrim=0:{secs[i]:.3f},asetpts=PTS-STARTPTS[a{i}]" for i in range(n)]
+    parts.append("".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[a]")
+    tmp = out.with_name(out.stem + "-tmp.mp4")
+    run([
+        "ffmpeg", "-y", "-loglevel", "error", *inputs,
+        "-filter_complex", ";".join(parts),
+        "-map", "[v]", "-map", "[a]", "-t", f"{total:.3f}",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS),
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-movflags", "+faststart", str(tmp),
+    ])
+    got = duration(tmp)
+    if abs(got - total) > 0.6:
+        log(f"전환 결과 길이가 어긋납니다 ({got:.2f}s vs {total:.2f}s)")
+    tmp.replace(out)
+
+
 def write_meta(script: dict, out: Path, total: float) -> None:
     tags = script.get("hashtags") or []
     tags = [t if str(t).startswith("#") else f"#{t}" for t in tags]
@@ -1000,12 +1040,15 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> in
     footer = str(script.get("footer", ""))
     scenes = script["scenes"]
     total = len(scenes)
-    log(f"V2 대본 · 무음컷 {'켬' if opts.trim_silence else '끔'} · 여백 {opts.pad_sec:.2f}초")
+    trans_sec = opts.transition_sec if opts.transition == "fade" and total > 1 else 0.0
+    log(f"V2 대본 · 무음컷 {'켬' if opts.trim_silence else '끔'} · 여백 {opts.pad_sec:.2f}초 · "
+        f"전환 {f'fade {trans_sec:g}초' if trans_sec else '없음'}")
 
     (work / "bg").mkdir(parents=True, exist_ok=True)
     bg: Image.Image | None = None      # 단색 카드는 필요할 때 한 번만 만든다
     used_ids: set[int] = set()
     clips: list[Path] = []
+    secs: list[float] = []
     for i, scene in enumerate(scenes, 1):
         stem = f"scene_{i:02d}"
         first, last = i == 1, i == total
@@ -1014,7 +1057,9 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> in
         if opts.trim_silence:
             mp3 = trim_silence(mp3, i)
         sec = round(duration(mp3) + opts.pad_sec, 3)
-        length = sec
+        if trans_sec and sec <= trans_sec + 0.1:
+            sec = round(trans_sec + 0.1, 3)            # 전환보다 짧은 장면 방지
+        length = round(sec + (0.0 if last else trans_sec), 3)   # 다음 장면과 겹칠 T초 여유
 
         plan = resolve_bg(scene, work, i, used_ids, no_stock, opts.bg_fallback)
         bg_clip = make_bg_clip(plan, length, work, i) if plan.kind != "solid" else None
@@ -1039,9 +1084,10 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> in
             draw_overlay(scene, i - 1, total, footer, alpha).save(png, "PNG")
             compose_scene(bg_clip, png, mp3, clip, length, sec, first, last)
         clips.append(clip)
+        secs.append(sec)
         log(f"{i}/{total} 장면 완료 · {sec:.2f}초 · {plan.kind} · {scene.get('badge', '')}")
 
-    concat(clips, out, sum(duration(c) for c in clips))
+    join_scenes(clips, secs, trans_sec, out)
     return total
 
 
