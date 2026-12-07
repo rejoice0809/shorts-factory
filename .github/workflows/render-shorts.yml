@@ -47,6 +47,7 @@ jobs:
 
       - name: Render vertical short
         env:
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           SCRIPT_PATH: ${{ inputs.script_path || 'scripts/sample-hometown-tax.json' }}
         run: python render.py "$SCRIPT_PATH"
 
