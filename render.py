@@ -340,7 +340,13 @@ def draw_frame(bg: Image.Image, scene: dict, idx: int, total: int, footer: str) 
 async def _tts(text: str, voice: str, out: Path, rate: str, pitch: str) -> None:
     import edge_tts
 
-    kwargs = {"rate": rate, "pitch": pitch} if (rate or pitch) else {}
+    # rate/pitch 는 값이 있을 때만 넘긴다. 빈 문자열을 넘기면 edge-tts 가
+    # `Invalid pitch ''` / `Invalid rate ''` 로 거부한다.
+    kwargs: dict[str, str] = {}
+    if rate:
+        kwargs["rate"] = rate
+    if pitch:
+        kwargs["pitch"] = pitch
     communicate = edge_tts.Communicate(text, voice, **kwargs)
     await communicate.save(str(out))
 
