@@ -64,6 +64,12 @@ STOCK_MAX_MB = 40          # 실사 클립 1개 다운로드 상한
 STOCK_SEED_SEC = 4         # bg_start 가 있을 때 잘라 둘 seed 길이
 KB_ZOOM = 0.15             # ken_burns 줌 변화량
 KB_PAN_ZOOM = 1.12         # ken_burns 패닝 시 고정 줌
+# Pixabay (UPGRADE_SPEC §4.10) — 키는 쿼리 파라미터 key 로만 넘긴다(URL 직접 조립 금지)
+PIXABAY_VIDEOS = "https://pixabay.com/api/videos/"
+PIXABAY_IMAGES = "https://pixabay.com/api/"
+PIXABAY_CACHE = BUILD / "_pixabay"   # 검색 응답 캐시(job 단위, build/ 는 커밋되지 않음)
+PROVIDER_KEYS = {"pixabay": "PIXABAY_API_KEY", "pexels": "PEXELS_API_KEY"}
+_PIXABAY_BLOCKED: list[int] = []   # 400/401/403/429 를 한 번 받으면 이 job 에서는 더 호출하지 않는다(쿼터 보호)
 
 # BGM (UPGRADE_SPEC §4.8)
 BGM_VOLUME_DB = -22.0      # 음성 대비 BGM 볼륨
@@ -71,7 +77,7 @@ BGM_FADE_IN = 1.0
 BGM_FADE_OUT = 1.5
 
 # 장면에 이 키 중 하나라도 있으면 "V2 대본"으로 본다 (UPGRADE_SPEC §3.1).
-BG_SCENE_KEYS = ("bg_type", "bg_query", "bg_image", "bg_video_url")
+BG_SCENE_KEYS = ("bg_type", "bg_query", "bg_image", "bg_video_url", "bg_image_query", "bg_pixabay_id")
 
 # fonts-noto-cjk(Ubuntu) / 로컬 설치본 / 저장소 동봉 폰트 순으로 찾는다.
 FONT_CANDIDATES = [
@@ -312,7 +318,7 @@ def _bg_kind(scene: dict, idx: int) -> str:
         log(f"s{idx} 알 수 없는 bg_type '{kind}' → 다른 bg 키로 판단", "bg")
     if scene.get("bg_video_url") or scene.get("bg_query"):
         return "stock_video"
-    if scene.get("bg_image"):
+    if scene.get("bg_image") or scene.get("bg_image_query"):
         return "ken_burns"
     return "solid"
 
@@ -397,20 +403,32 @@ def _load_image(ref: str, work: Path, idx: int) -> Path | None:
     return path
 
 
-def _ken_burns_plan(scene: dict, work: Path, idx: int) -> BgPlan | None:
+def _ken_burns_plan(scene: dict, work: Path, idx: int, no_stock: bool = False) -> BgPlan | None:
     ref = str(scene.get("bg_image") or "").strip()
-    if not ref:
-        log(f"s{idx} 이미지 없음 → solid", "bg")
-        return None
-    path = _load_image(ref, work, idx)
-    if path is None:
-        return None
+    credit = ""
+    if ref:
+        path = _load_image(ref, work, idx)
+        if path is None:
+            return None
+        credit = ref if _is_url(ref) else f"{ref} (사용자 제공)"
+    else:
+        # bg_image 가 없으면 Pixabay Images 검색 (UPGRADE_SPEC §4.10.5): bg_image_query > bg_query
+        query = str(scene.get("bg_image_query") or scene.get("bg_query") or "").strip()
+        if not query:
+            log(f"s{idx} 이미지 없음 → solid", "bg")
+            return None
+        if no_stock:
+            log(f"s{idx} 이미지 검색 끔(--no-stock / SHORTS_NO_STOCK) → solid", "bg")
+            return None
+        got = fetch_pixabay_image(query, work, idx)
+        if got is None:
+            return None
+        path, credit = got
     zoom = str(scene.get("bg_zoom") or "in").strip().lower()
     if zoom not in BG_ZOOMS:
         log(f"s{idx} bg_zoom '{zoom}' 미지원 → in", "bg")
         zoom = "in"
     fit = "blur" if str(scene.get("bg_fit", "")).strip().lower() == "blur" else "crop"
-    credit = ref if _is_url(ref) else f"{ref} (사용자 제공)"
     return BgPlan("ken_burns", image=path, zoom=zoom, fit=fit, credit=credit)
 
 
@@ -484,24 +502,209 @@ def fetch_pexels(query: str, used_ids: set[int], idx: int,
     return None
 
 
-def _stock_plan(scene: dict, work: Path, idx: int, used_ids: set[int]) -> BgPlan | None:
+# --- v1.2 Pixabay (UPGRADE_SPEC §4.10) — 함수만 추가하고 make_bg_clip 이후 경로는 그대로 쓴다
+def stock_provider(scene: dict, script: dict) -> str | None:
+    """실사 배경 프로바이더 결정(장면 > 최상위 bg_provider > PIXABAY_API_KEY > PEXELS_API_KEY)."""
+    for src in (scene, script):
+        p = str(src.get("bg_provider") or "").strip().lower()
+        if p in ("pixabay", "pexels"):
+            return p
+    if os.environ.get("PIXABAY_API_KEY", "").strip():
+        return "pixabay"
+    if os.environ.get("PEXELS_API_KEY", "").strip():
+        return "pexels"
+    return None
+
+
+def _pixabay_json(endpoint: str, params: dict, idx: int = 0) -> dict | None:
+    """Pixabay 검색 1회. 응답은 build/_pixabay 에 캐시한다. 실패하면 None(재시도 없음).
+
+    키 보호(공개 저장소): 키는 params 로만 넘기고, URL·params·str(exc) 를 로그에 남기지 않는다.
+    """
+    key = os.environ.get("PIXABAY_API_KEY", "").strip()
+    if not key:
+        log(f"s{idx} PIXABAY_API_KEY 없음 → Pixabay 검색 생략", "bg")
+        return None
+    if _PIXABAY_BLOCKED:
+        log(f"s{idx} 앞서 Pixabay {_PIXABAY_BLOCKED[0]} → 검색 생략", "bg")
+        return None
+    ident = endpoint + "|" + json.dumps(params, sort_keys=True, ensure_ascii=False)   # 키 제외
+    cached = PIXABAY_CACHE / f"{hashlib.sha1(ident.encode('utf-8')).hexdigest()[:16]}.json"
+    if cached.is_file():
+        try:
+            return json.loads(cached.read_text(encoding="utf-8"))
+        except ValueError:
+            cached.unlink(missing_ok=True)
+    try:
+        import requests
+    except ImportError:
+        log(f"s{idx} requests 미설치(pip install -r requirements.txt) → 폴백", "bg")
+        return None
+    try:
+        res = requests.get(endpoint, params={"key": key, **params}, timeout=(10, 30),
+                           headers={"User-Agent": "shorts-factory/2"})
+    except Exception as exc:  # noqa: BLE001 — 예외 메시지에는 키가 든 URL 이 있어 타입만 남긴다
+        log(f"s{idx} Pixabay 요청 실패({type(exc).__name__}) → 폴백", "bg")
+        return None
+    if res.status_code != 200:
+        if res.status_code in (400, 401, 403, 429):
+            _PIXABAY_BLOCKED.append(res.status_code)
+        log(f"s{idx} Pixabay {res.status_code} → 폴백", "bg")
+        return None
+    try:
+        data = res.json()
+    except ValueError:
+        log(f"s{idx} Pixabay 응답 해석 실패 → 폴백", "bg")
+        return None
+    if not isinstance(data, dict):
+        log(f"s{idx} Pixabay 응답 해석 실패 → 폴백", "bg")
+        return None
+    remain = res.headers.get("X-RateLimit-Remaining")
+    if remain is not None:
+        log(f"s{idx} Pixabay 남은 요청 {remain}", "bg")
+    try:
+        PIXABAY_CACHE.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return data
+
+
+def pick_rendition(hit: dict, max_mb: int = STOCK_MAX_MB, need: tuple[int, int] = (W, H)
+                   ) -> tuple[str, dict] | None:
+    """hit 하나에서 받을 렌디션을 고른다(UPGRADE_SPEC §4.10.3). max_mb 넘는 것만 있으면 None."""
+    rends = [(n, r) for n, r in (hit.get("videos") or {}).items()
+             if isinstance(r, dict) and r.get("url") and r.get("width") and r.get("height")
+             and 0 < (r.get("size") or 0) <= max_mb * 1_048_576]
+    if not rends:
+        return None
+    native = [(n, r) for n, r in rends
+              if r["width"] >= need[0] and r["height"] >= need[1]]     # 크롭 후 확대 없이 1080x1920
+    if native:
+        return min(native, key=lambda x: ((x[1].get("size") or 0), x[1]["height"], x[0]))
+    return max(rends, key=lambda x: (x[1]["height"], (x[1].get("size") or 0)))
+
+
+def _is_native(rend: dict) -> bool:
+    """확대 없이 1080x1920 이 나오는가(pick_rendition 의 native 와 같은 기준). 가로 소스는 h>=1920 이어야 한다."""
+    w, h = rend["width"], rend["height"]
+    return w >= W and h >= H
+
+
+def fetch_pixabay_videos(query: str, used_ids: set[int], idx: int,
+                         prefer_id: int | None = None) -> tuple[dict, str, dict] | None:
+    """Pixabay Videos 검색 → (hit, 렌디션 이름, 렌디션). 실패·결과 없음이면 None."""
+    base = {"q": query, "per_page": 10, "safesearch": "true", "lang": "en",
+            "order": "popular", "page": 1}
+    for retry in (False, True):
+        params = dict(base) if retry else {**base, "min_height": 1080}
+        data = _pixabay_json(PIXABAY_VIDEOS, params, idx)
+        if data is None:
+            return None                                # 429/401/네트워크 → 재시도 없이 폴백
+        hits = [h for h in data.get("hits") or [] if isinstance(h, dict)]
+        log(f"s{idx} Pixabay '{query}' {len(hits)}건" + (" (min_height 없이)" if retry else ""), "bg")
+        if not hits:
+            if not retry:
+                log(f"s{idx} 결과 0 → min_height 없이 재검색", "bg")
+                continue
+            break
+        cands = []
+        for h in hits:
+            if h.get("id") in used_ids:
+                continue                               # 같은 클립 반복 방지(Pexels 와 공유)
+            got = pick_rendition(h)
+            if got is None:
+                log(f"s{idx} {STOCK_MAX_MB}MB 초과 → 다음 후보(pixabay:{h.get('id')})", "bg")
+                continue
+            name, rend = got
+            cands.append((not _is_native(rend), rend["height"] <= rend["width"],
+                          rend.get("size") or 0, h.get("id") or 0, h, name, rend))
+        cands.sort(key=lambda c: c[:4])
+        if prefer_id:
+            cands.sort(key=lambda c: c[4].get("id") != prefer_id)   # 안정 정렬: 일치 항목만 앞으로
+        if cands:
+            _, _, _, _, hit, name, rend = cands[0]
+            if rend["height"] <= rend["width"]:
+                log(f"s{idx} 세로 후보 없음 → 가로 소스 크롭(pixabay:{hit.get('id')} {name} "
+                    f"{rend['width']}x{rend['height']})", "bg")
+            return hit, name, rend
+        break
+    log(f"s{idx} '{query}' 결과 0 → 폴백", "bg")
+    return None
+
+
+def fetch_pixabay_image(query: str, work: Path, idx: int) -> tuple[Path, str] | None:
+    """Pixabay Images 검색 → (로컬 이미지, 출처 문구). ken_burns 이미지 소스(UPGRADE_SPEC §4.10.5)."""
+    params = {"q": query, "image_type": "photo", "orientation": "vertical", "per_page": 10,
+              "safesearch": "true", "min_width": 1080, "lang": "en"}
+    data = _pixabay_json(PIXABAY_IMAGES, params, idx)
+    if data is None:
+        return None
+    hits = [h for h in data.get("hits") or [] if isinstance(h, dict)]
+    for h in hits:
+        url = str(h.get("fullHDURL") or h.get("largeImageURL") or "")   # webformatURL(640)은 쓰지 않는다
+        if not _is_url(url):
+            continue
+        path = work / "bg" / f"img_{idx:02d}.jpg"
+        if not download(url, path, max_mb=12, idx=idx):
+            continue
+        try:
+            with Image.open(path) as im:
+                im.verify()
+        except Exception as exc:  # noqa: BLE001
+            log(f"s{idx} 이미지 로드 실패({type(exc).__name__}) → 다음 후보", "bg")
+            continue
+        user = h.get("user") or "Pixabay"
+        page = h.get("pageURL") or f"https://pixabay.com/photos/id-{h.get('id')}/"
+        log(f"s{idx} 이미지 검색 '{query}' → pixabay:{h.get('id')}", "bg")
+        return path, f"Pixabay · {user} · {page}"
+    log(f"s{idx} 이미지 검색 결과 0 → solid", "bg")
+    return None
+
+
+def _stock_plan(scene: dict, work: Path, idx: int, used_ids: set[int],
+                provider: str | None = None) -> BgPlan | None:
     """stock_video 장면의 클립을 준비한다(검색·다운로드·in-point). 실패하면 None."""
     url = str(scene.get("bg_video_url") or "").strip()
     credit = ""
     vid = None
+    tag = "pexels"
     if url:
         if not _is_url(url):
             log(f"s{idx} bg_video_url 이 URL 이 아님 → 폴백", "bg")
             return None
-        credit = f"Pexels · {url}" if "pexels.com" in url else url
+        if "pixabay.com" in url:
+            credit = f"Pixabay · {url}"
+        else:
+            credit = f"Pexels · {url}" if "pexels.com" in url else url
     else:
         query = str(scene.get("bg_query") or "").strip()
         if not query:
             log(f"s{idx} bg_query 없음 → 폴백", "bg")
             return None
-        if not os.environ.get("PEXELS_API_KEY", "").strip():
-            log(f"s{idx} PEXELS_API_KEY 없음 → 폴백", "bg")
+        if provider is None:
+            log(f"s{idx} API 키 없음 → 폴백", "bg")
             return None
+        env = PROVIDER_KEYS[provider]
+        if not os.environ.get(env, "").strip():
+            log(f"s{idx} bg_provider={provider} 인데 {env} 없음 → 폴백", "bg")
+            return None
+        explicit = bool(scene.get("bg_provider")) or provider != stock_provider({}, {})
+        log(f"s{idx} 프로바이더 {provider} ({'bg_provider' if explicit else env})", "bg")
+    if not url and provider == "pixabay":
+        try:
+            prefer = int(scene["bg_pixabay_id"]) if scene.get("bg_pixabay_id") else None
+        except (TypeError, ValueError):
+            prefer = None
+        got_px = fetch_pixabay_videos(query, used_ids, idx, prefer)
+        if not got_px:
+            return None
+        hit, _name, rend = got_px
+        url, vid, tag = rend["url"], hit.get("id"), "pixabay"
+        user = hit.get("user") or "Pixabay"
+        page = hit.get("pageURL") or f"https://pixabay.com/videos/id-{vid}/"
+        credit = f"Pixabay · {user} · {page}"
+    elif not url:
         try:
             prefer = int(scene["bg_pexels_id"]) if scene.get("bg_pexels_id") else None
         except (TypeError, ValueError):
@@ -528,17 +731,18 @@ def _stock_plan(scene: dict, work: Path, idx: int, used_ids: set[int]) -> BgPlan
     if vid is not None:
         used_ids.add(vid)
     log(f"s{idx} stock {dest.stat().st_size / 1_048_576:.1f}MB / {time.time() - t0:.1f}s / "
-        f"{('pexels:' + str(vid)) if vid else url[:60]}", "bg")
+        f"{(tag + ':' + str(vid)) if vid else url[:60]}", "bg")
     fit = "blur" if str(scene.get("bg_fit", "")).strip().lower() == "blur" else "crop"
     return BgPlan("stock_video", video=dest, fit=fit, credit=credit,
                   speed=_num(scene.get("bg_speed"), 1.0, 0.5, 2.0),
                   start=_num(scene.get("bg_start"), 0.0, 0.0, 3600.0))
 
 
-def _fallback_plan(scene: dict, work: Path, idx: int, fallback: str) -> BgPlan:
-    """실사 배경 실패 시: bg_image 가 있고 bg_fallback=ken_burns 면 ken_burns, 아니면 solid."""
-    if fallback == "ken_burns" and scene.get("bg_image"):
-        plan = _ken_burns_plan(scene, work, idx)
+def _fallback_plan(scene: dict, work: Path, idx: int, fallback: str, no_stock: bool = False) -> BgPlan:
+    """실사 배경 실패 시: bg_fallback=ken_burns 면 bg_image → (없으면) Pixabay 이미지 검색 1회, 아니면 solid."""
+    if fallback == "ken_burns" and (scene.get("bg_image") or scene.get("bg_image_query")
+                                    or scene.get("bg_query")):
+        plan = _ken_burns_plan(scene, work, idx, no_stock)
         if plan:
             log(f"s{idx} 폴백 → ken_burns", "bg")
             return plan
@@ -547,20 +751,26 @@ def _fallback_plan(scene: dict, work: Path, idx: int, fallback: str) -> BgPlan:
 
 
 def resolve_bg(scene: dict, work: Path, idx: int, used_ids: set[int],
-               no_stock: bool = False, fallback: str = "ken_burns") -> BgPlan:
-    """장면 배경 계획을 세운다. 예외를 던지지 않는다 — 모든 실패는 로그 1줄 + 폴백."""
+               no_stock: bool = False, fallback: str = "ken_burns", *,
+               provider: str | None = None) -> BgPlan:
+    """장면 배경 계획을 세운다. 예외를 던지지 않는다 — 모든 실패는 로그 1줄 + 폴백.
+
+    provider: render_v2 가 최상위 bg_provider·환경변수로 한 번 정한 값. 장면의 bg_provider 가 우선한다.
+    """
     try:
         kind = _bg_kind(scene, idx)
         if kind == "stock_video":
             if no_stock:
                 log(f"s{idx} 실사 배경 끔(--no-stock / SHORTS_NO_STOCK) → 폴백", "bg")
             else:
-                plan = _stock_plan(scene, work, idx, used_ids)
+                scene_p = str(scene.get("bg_provider") or "").strip().lower()
+                prov = scene_p if scene_p in PROVIDER_KEYS else (provider or stock_provider({}, {}))
+                plan = _stock_plan(scene, work, idx, used_ids, prov)
                 if plan:
                     return plan
-            return _fallback_plan(scene, work, idx, fallback)
+            return _fallback_plan(scene, work, idx, fallback, no_stock)
         if kind == "ken_burns":
-            return _ken_burns_plan(scene, work, idx) or BgPlan("solid", credit=SOLID_CREDIT)
+            return _ken_burns_plan(scene, work, idx, no_stock) or BgPlan("solid", credit=SOLID_CREDIT)
         return BgPlan("solid", credit=SOLID_CREDIT)
     except Exception as exc:  # noqa: BLE001
         log(f"s{idx} 배경 준비 오류({type(exc).__name__}: {str(exc)[:80]}) → solid", "bg")
@@ -988,6 +1198,8 @@ def write_meta(script: dict, out: Path, total: float, credits: list[str] | None 
         body += "\n[배경 출처]\n" + "".join(f"{i}. {c}\n" for i, c in enumerate(credits, 1))
         if any(c.startswith("Pexels") for c in credits):
             body += "※ 업로드 설명란 끝에 '영상: Pexels' 한 줄을 넣어 주세요.\n"
+        if any(c.startswith("Pixabay") for c in credits):
+            body += "※ 업로드 설명란 끝에 '영상: Pixabay' 한 줄을 넣어 주세요.\n"
     out.with_name(out.stem + "-meta.txt").write_text(body, encoding="utf-8")
 
 
@@ -1036,7 +1248,7 @@ class V2Options:
 
 
 def is_v2_script(scenes: list[dict]) -> bool:
-    """한 장면이라도 bg_type / bg_query / bg_image / bg_video_url 을 가지면 V2 대본."""
+    """한 장면이라도 BG_SCENE_KEYS(bg_type·bg_query·bg_image·bg_video_url·bg_image_query·bg_pixabay_id)를 가지면 V2."""
     return any(any(sc.get(k) not in (None, "") for k in BG_SCENE_KEYS) for sc in scenes)
 
 
@@ -1081,6 +1293,7 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> tu
     (work / "bg").mkdir(parents=True, exist_ok=True)
     bg: Image.Image | None = None      # 단색 카드는 필요할 때 한 번만 만든다
     used_ids: set[int] = set()
+    provider = stock_provider({}, script)       # 최상위 bg_provider > 환경변수 키 (§4.10.2)
     clips: list[Path] = []
     secs: list[float] = []
     plans: list[BgPlan] = []
@@ -1096,11 +1309,11 @@ def render_v2(script: dict, work: Path, out: Path, no_stock: bool = False) -> tu
             sec = round(trans_sec + 0.1, 3)            # 전환보다 짧은 장면 방지
         length = round(sec + (0.0 if last else trans_sec), 3)   # 다음 장면과 겹칠 T초 여유
 
-        plan = resolve_bg(scene, work, i, used_ids, no_stock, opts.bg_fallback)
+        plan = resolve_bg(scene, work, i, used_ids, no_stock, opts.bg_fallback, provider=provider)
         bg_clip = make_bg_clip(plan, length, work, i) if plan.kind != "solid" else None
         if plan.kind != "solid" and bg_clip is None:
             # 클립 생성 실패(디코드 오류 등): stock 이면 이미지 폴백을 한 번 더 시도, 그래도 안 되면 solid
-            plan = (_fallback_plan(scene, work, i, opts.bg_fallback)
+            plan = (_fallback_plan(scene, work, i, opts.bg_fallback, no_stock)
                     if plan.kind == "stock_video" else BgPlan("solid", credit=SOLID_CREDIT))
             if plan.kind != "solid":
                 bg_clip = make_bg_clip(plan, length, work, i)
@@ -1165,7 +1378,7 @@ def main() -> None:
     ap.add_argument("--font", help="폰트 파일 경로 강제 지정")
     ap.add_argument("--no-build-clean", action="store_true", help="build 폴더를 비우지 않음")
     ap.add_argument("--no-stock", action="store_true",
-                    help="Pexels 실사 배경을 시도하지 않고 폴백으로 렌더 (SHORTS_NO_STOCK=1 과 같음)")
+                    help="Pixabay/Pexels 실사 배경·이미지 검색을 시도하지 않고 폴백으로 렌더 (SHORTS_NO_STOCK=1 과 같음)")
     args = ap.parse_args()
 
     global FONT_PATH
