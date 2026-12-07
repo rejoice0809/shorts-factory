@@ -152,7 +152,7 @@ dist/{slug}.mp4  (1080×1920 · 30fps · H.264 yuv420p · AAC 48k · faststart)
 
 | 키 | 타입 | 의미 |
 | --- | --- | --- |
-| `bg_type` | `"stock_video"` \| `"ken_burns"` \| `"solid"` | 배경 방식. **생략 시 규칙**: `bg_video_url`/`bg_query` 있으면 `stock_video`, `bg_image` 있으면 `ken_burns`, 둘 다 없으면 `solid` |
+| `bg_type` | `"stock_video"` \| `"ken_burns"` \| `"solid"` | 배경 방식. **생략 시 규칙**: `bg_video_url`/`bg_query` 있으면 `stock_video`, `bg_image`/`bg_image_query` 있으면 `ken_burns`, 둘 다 없으면 `solid` |
 | `bg_query` | str | Pexels 검색어. **영문** 권장(`tax form calculator`, `city night traffic`) |
 | `bg_image` | str | 저장소 상대 경로 또는 `https://` URL. ken_burns·stock 폴백 공용 |
 | `bg_video_url` | str | Pexels 클립 파일 URL 직접 고정(재현용). 있으면 API 검색 생략 |
@@ -211,6 +211,7 @@ dist/{slug}.mp4  (1080×1920 · 30fps · H.264 yuv420p · AAC 48k · faststart)
 | 대본에 bg 관련 키가 하나도 없음 | **V1 레거시 경로 전체** (`trim_silence=false`, `transition=none`, `pad_sec=0.35`) |
 | `bg_type` 없음 + `bg_query` 있음 | `stock_video` |
 | `bg_type` 없음 + `bg_image`만 있음 | `ken_burns` |
+| `bg_type` 없음 + `bg_image_query`만 있음 | `ken_burns`(이미지 검색, §4.10.5) — v1.2 구현 시 추가 |
 | `bg_type` 없음 + 둘 다 없음 | `solid` |
 | `bg_type: stock_video` + `PIXABAY_API_KEY` 있음 | **Pixabay 검색(1순위)**. 실패 시 아래 폴백 |
 | `bg_type: stock_video` + Pixabay 키 없음 + `PEXELS_API_KEY` 있음 | Pexels 검색(2순위). 실패 시 아래 폴백 |
@@ -689,7 +690,7 @@ def pick_rendition(hit: dict, max_mb: int = STOCK_MAX_MB, need=(W, H)) -> tuple[
 | 상황 | 동작 | 로그 |
 | --- | --- | --- |
 | 두 키 모두 없음 | 장면별 폴백(ken_burns → solid) | `[bg] s1 API 키 없음 → 폴백` |
-| 429 / 401 / 400(키 오류) | 즉시 폴백, **재시도 없음** | `[bg] s2 Pixabay 429 → 폴백` |
+| 429 / 401 / 400(키 오류) | 즉시 폴백, **재시도 없음**. 같은 job 의 이후 Pixabay 검색(영상·이미지)도 호출하지 않는다 | `[bg] s2 Pixabay 429 → 폴백` · 이후 `[bg] s3 앞서 Pixabay 429 → 검색 생략` |
 | 결과 0건 | `min_height` 없이 1회 재검색 → 폴백 | `[bg] s2 '…' 결과 0 → 폴백` |
 | 렌디션 전부 40MB 초과 | 이 hit 을 버리고 다음 hit | `[bg] s2 40MB 초과 → 다음 후보` |
 | 다운로드·디코드 실패 | 폴백 | 기존 `download()` 로그 그대로 |
@@ -722,8 +723,8 @@ _vgrad(), make_background()                      (기존, V1·solid 전용)
 + stock_provider(scene, script) -> str|None              # "pixabay"|"pexels"|None
 + fetch_pixabay_videos(query, used_ids, idx, prefer_id) -> (hit, name, rend)|None
 + pick_rendition(hit, max_mb, need) -> (name, rend)|None
-+ fetch_pixabay_image(query, work, idx) -> Path|None      # ken_burns 이미지 검색
-+ _pixabay_json(endpoint, params) -> dict|None            # 응답 캐시 + 키 로그 금지
++ fetch_pixabay_image(query, work, idx) -> (Path, credit)|None   # ken_burns 이미지 검색(출처 문구 함께)
++ _pixabay_json(endpoint, params, idx) -> dict|None       # 응답 캐시 + 키 로그 금지
 
 # ---------------------------------------------------------------- 프레임      (기존 + 분리)
 + draw_text_layers(img, scene, idx, total, footer)   # 기존 draw_frame의 3)~5)
@@ -1134,6 +1135,16 @@ Pixabay를 쓰려면 **시크릿 등록과 이 한 줄이 둘 다** 있어야 �
 | 캐시 | 다운로드만 | + **검색 응답 캐시**(`build/_pixabay`) | Pixabay 문서의 “결과 24시간 캐시” 요구 |
 | 테스트 | 픽스처 8개 | + `v2-pixabay.json`, `v2-pixabay-image.json`, 키 노출 검사 | 네트워크 경로도 회귀 가능하게 |
 | 워크플로 | 부록 B.1/B.2 | + **B.3 `PIXABAY_API_KEY` env** | Secret 만으로는 키가 전달되지 않음(§1.4) |
+
+### F.2 구현하면서 정한 것 (v1.2 구현 커밋)
+
+| 위치 | 스펙 초안 | 구현 | 이유 |
+| --- | --- | --- | --- |
+| §3.2/§3.4 `bg_type` 생략 | `bg_image` → ken_burns | `bg_image` **또는 `bg_image_query`** → ken_burns | `bg_image_query` 만 있는 장면도 V2 로 판정되므로 solid 로 떨어지면 키가 무의미 |
+| §5 `fetch_pixabay_image` | `-> Path` | `-> (Path, credit)` | meta.txt 에 `Pixabay · 촬영자 · URL` 을 남기려면 hit 정보가 필요 |
+| §4.10.7 429/401/400 | 그 호출만 폴백 | **job 전체에서 Pixabay 호출 중단** | 영상 429 후 이미지 폴백 검색까지 또 429 를 받는 낭비 방지(쿼터 보호) |
+| §4.10.5 이미지 검색 | — | `bg_provider` 와 무관하게 `PIXABAY_API_KEY` 가 있으면 동작 | 이미지 소스는 Pixabay 하나뿐(Pexels 이미지 API 미사용) |
+| `--no-stock` | — | 도움말을 "Pixabay/Pexels 실사 배경·이미지 검색"으로 | §10.4 와 일치 |
 
 ### F.1 이번 문서에서 하지 않은 것 (다음 단계)
 
