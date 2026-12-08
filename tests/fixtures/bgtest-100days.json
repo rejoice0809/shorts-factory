@@ -1,0 +1,53 @@
+{
+  "slug": "bgtest-100days",
+  "title": "bg test",
+  "description": "background candidate test",
+  "pinned_comment": "test",
+  "hashtags": ["#test"],
+  "voice": "ko-KR-InJoonNeural",
+  "rate": "+5%",
+  "pitch": "+0Hz",
+  "footer": "bg test",
+  "transition": "none",
+  "bg_overlay": 0.5,
+  "bg_fallback": "ken_burns",
+  "bg_provider": "pixabay",
+  "scenes": [
+    {
+      "badge": "A theater red curtain",
+      "headline": "테스트 A",
+      "subtext": "theater red curtain",
+      "narration": "테스트 에이.",
+      "bg_type": "stock_video",
+      "bg_query": "theater red curtain",
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "B film reel",
+      "headline": "테스트 B",
+      "subtext": "film reel",
+      "narration": "테스트 비.",
+      "bg_type": "stock_video",
+      "bg_query": "film reel",
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "C movie theater seats",
+      "headline": "테스트 C",
+      "subtext": "movie theater seats",
+      "narration": "테스트 씨.",
+      "bg_type": "stock_video",
+      "bg_query": "movie theater seats",
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "D cinema popcorn",
+      "headline": "테스트 D",
+      "subtext": "cinema popcorn",
+      "narration": "테스트 디.",
+      "bg_type": "stock_video",
+      "bg_query": "cinema popcorn",
+      "bg_fit": "crop"
+    }
+  ]
+}
