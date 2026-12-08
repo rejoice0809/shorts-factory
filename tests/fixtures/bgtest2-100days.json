@@ -1,0 +1,53 @@
+{
+  "slug": "bgtest2-100days",
+  "title": "bg test 2",
+  "description": "closing scene candidate test",
+  "pinned_comment": "test",
+  "hashtags": ["#test"],
+  "voice": "ko-KR-InJoonNeural",
+  "rate": "+5%",
+  "pitch": "+0Hz",
+  "footer": "bg test",
+  "transition": "none",
+  "bg_overlay": 0.5,
+  "bg_fallback": "ken_burns",
+  "bg_provider": "pixabay",
+  "scenes": [
+    {
+      "badge": "A friends watching tv",
+      "headline": "테스트 A",
+      "subtext": "friends watching tv",
+      "narration": "테스트 에이.",
+      "bg_type": "stock_video",
+      "bg_query": "friends watching tv",
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "B audience clapping",
+      "headline": "테스트 B",
+      "subtext": "audience clapping",
+      "narration": "테스트 비.",
+      "bg_type": "stock_video",
+      "bg_query": "audience clapping",
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "C movie theater screen",
+      "headline": "테스트 C",
+      "subtext": "movie theater screen",
+      "narration": "테스트 씨.",
+      "bg_type": "stock_video",
+      "bg_query": "movie theater screen",
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "D cinema audience",
+      "headline": "테스트 D",
+      "subtext": "cinema audience",
+      "narration": "테스트 디.",
+      "bg_type": "stock_video",
+      "bg_query": "cinema audience",
+      "bg_fit": "crop"
+    }
+  ]
+}
