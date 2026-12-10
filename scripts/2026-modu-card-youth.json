@@ -31,7 +31,7 @@
       "subtext": "만 13~18세 · 모두의카드(옛 K-패스)",
       "narration": "이제 학생도 교통비를 돌려받습니다. 12월 1일부터 만 13세에서 18세까지 모두의카드가 열렸습니다.",
       "bg_type": "stock_video",
-      "bg_query": "city bus driving street",
+      "bg_query": "city bus street",
       "bg_fit": "crop"
     },
     {
@@ -76,7 +76,7 @@
       "subtext": "korea-pass.kr 에서 확인",
       "narration": "지자체 지원과는 중복으로 받을 수 없습니다. 자세한 건 모두의카드 누리집에서 확인하세요.",
       "bg_type": "stock_video",
-      "bg_query": "person checking smartphone app",
+      "bg_query": "subway ticket gate",
       "bg_fit": "crop"
     }
   ]
