@@ -29,7 +29,7 @@
       "badge": "2026년 12월 1일부터",
       "headline": "청소년도\n교통비 환급",
       "subtext": "만 13~18세 · 모두의카드(옛 K-패스)",
-      "narration": "12월부터 만 13세에서 18세까지, 청소년도 교통비를 돌려받습니다.",
+      "narration": "이제 학생도 교통비를 돌려받습니다. 12월 1일부터 만 13세에서 18세까지 모두의카드가 열렸습니다.",
       "bg_type": "stock_video",
       "bg_query": "city bus driving street",
       "bg_fit": "crop"
@@ -38,7 +38,7 @@
       "badge": "환급 방식은 두 가지",
       "headline": "20% 환급\n아니면 초과분",
       "subtext": "매달 더 유리한 쪽이 자동 적용",
-      "narration": "교통비의 20퍼센트, 또는 기준금액 초과분. 더 유리한 쪽이 자동 적용됩니다.",
+      "narration": "환급은 두 가지. 교통비의 20퍼센트, 또는 기준금액을 넘긴 금액. 더 유리한 쪽이 매달 자동 적용됩니다.",
       "bg_type": "stock_video",
       "bg_query": "subway train station platform",
       "bg_fit": "crop"
@@ -47,16 +47,16 @@
       "badge": "월 15회 이상",
       "headline": "15번 타면\n환급 시작",
       "subtext": "가입 첫 달은 15회 미만도 환급",
-      "narration": "조건은 한 달 15회 이상. 가입한 첫 달은 못 채워도 환급됩니다.",
+      "narration": "조건은 한 달 15회 이상. 다만 가입한 첫 달은 15회를 못 채워도 환급됩니다.",
       "bg_type": "stock_video",
-      "bg_query": "student backpack walking school",
+      "bg_query": "students walking school street",
       "bg_fit": "crop"
     },
     {
       "badge": "발급만으론 안 됩니다",
       "headline": "카드 등록까지\n해야 환급",
       "subtext": "농협·신한·우리·KB국민 등 10개 카드사",
-      "narration": "카드는 10개 카드사에서 발급하고, 앱에 등록까지 해야 환급됩니다.",
+      "narration": "카드는 10개 카드사에서 발급하고, 앱이나 누리집에 등록까지 해야 환급됩니다.",
       "bg_type": "stock_video",
       "bg_query": "credit card mobile payment",
       "bg_fit": "crop"
@@ -65,7 +65,7 @@
       "badge": "12월 한시 꿀팁",
       "headline": "시차에 타면\n최대 50%",
       "subtext": "5:30~6:30 · 9~10시 · 16~17시 · 19~20시",
-      "narration": "12월엔 시차 시간에 타면 환급률이 30퍼센트포인트 올라, 최대 50퍼센트.",
+      "narration": "12월엔 출퇴근 시간을 비껴 타면 환급률이 30퍼센트포인트 올라 최대 50퍼센트가 됩니다.",
       "bg_type": "stock_video",
       "bg_query": "subway station clock commuter",
       "bg_fit": "crop"
@@ -74,9 +74,9 @@
       "badge": "마지막 체크",
       "headline": "지자체 지원과\n중복 불가",
       "subtext": "korea-pass.kr 에서 확인",
-      "narration": "지자체 지원과는 중복 불가. 자세한 건 모두의카드 누리집에서 확인하세요.",
+      "narration": "지자체 지원과는 중복으로 받을 수 없습니다. 자세한 건 모두의카드 누리집에서 확인하세요.",
       "bg_type": "stock_video",
-      "bg_query": "savings coins piggy bank",
+      "bg_query": "person checking smartphone app",
       "bg_fit": "crop"
     }
   ]
