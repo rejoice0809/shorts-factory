@@ -31,7 +31,7 @@
       "subtext": "만 13~18세 · 모두의카드(옛 K-패스)",
       "narration": "이제 학생도 교통비를 돌려받습니다. 12월 1일부터 만 13세에서 18세까지 모두의카드가 열렸습니다.",
       "bg_type": "stock_video",
-      "bg_query": "city bus street",
+      "bg_query": "bus stop",
       "bg_fit": "crop"
     },
     {
