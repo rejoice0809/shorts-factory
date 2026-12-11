@@ -49,7 +49,7 @@
       "subtext": "1~3% 30원 · 20% 이상 120원",
       "narration": "많이 아낄수록 단가가 올라갑니다. 20퍼센트 넘게 줄이면 킬로와트시당 120원입니다.",
       "bg_type": "stock_video",
-      "bg_query": "calculator bills money desk",
+      "bg_query": "hand turning off light switch",
       "bg_fit": "crop"
     },
     {
@@ -58,7 +58,7 @@
       "subtext": "401kWh면 1kWh 차이로 약 6,800원↑",
       "narration": "12월은 200과 400킬로와트시가 경계입니다. 400을 넘기면 기본요금이 7천 300원으로 뜁니다.",
       "bg_type": "stock_video",
-      "bg_query": "circuit breaker electrical panel",
+      "bg_query": "electricity meter",
       "bg_fit": "crop"
     },
     {
@@ -76,7 +76,7 @@
       "subtext": "'한전 에너지캐시백' 검색 · en-ter.co.kr",
       "narration": "신청일이 속한 검침 기간부터 계산됩니다. 검침일이 15일이면 14일까지 신청하세요.",
       "bg_type": "stock_video",
-      "bg_query": "marking calendar date pen",
+      "bg_query": "using laptop at home",
       "bg_fit": "crop"
     }
   ]
