@@ -49,8 +49,9 @@
       "subtext": "1~3% 30원 · 20% 이상 120원",
       "narration": "많이 아낄수록 단가가 올라갑니다. 20퍼센트 넘게 줄이면 킬로와트시당 120원입니다.",
       "bg_type": "stock_video",
-      "bg_query": "hand turning off light switch",
-      "bg_fit": "crop"
+      "bg_query": "unplugging power plug save energy",
+      "bg_fit": "crop",
+      "bg_pixabay_id": 142828
     },
     {
       "badge": "12월은 200·400kWh 경계",
@@ -58,7 +59,7 @@
       "subtext": "401kWh면 1kWh 차이로 약 6,800원↑",
       "narration": "12월은 200과 400킬로와트시가 경계입니다. 400을 넘기면 기본요금이 7천 300원으로 뜁니다.",
       "bg_type": "stock_video",
-      "bg_query": "electricity meter",
+      "bg_query": "electrical substation power lines",
       "bg_fit": "crop"
     },
     {
