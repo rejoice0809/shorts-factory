@@ -61,7 +61,8 @@
       "narration": "스포티파이에서는 공개 열흘 만에 3,600만 스트리밍을 넘었고, 주간 글로벌 차트 36위로 진입했습니다.",
       "bg_type": "stock_video",
       "bg_query": "headphones music listening",
-      "bg_fit": "crop"
+      "bg_fit": "crop",
+      "bg_overlay": 0.62
     },
     {
       "badge": "미국 아마존 · 영국 오피셜",
@@ -79,7 +80,8 @@
       "narration": "국내에서도 애플 뮤직 서울 1위에 이어 샤잠, 유튜브 급상승 음악, 써클 다운로드 차트까지 1위를 휩쓸었습니다.",
       "bg_type": "stock_video",
       "bg_query": "seoul city night skyline",
-      "bg_fit": "crop"
+      "bg_fit": "crop",
+      "bg_overlay": 0.64
     }
   ]
 }
