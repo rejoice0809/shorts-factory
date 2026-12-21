@@ -1,0 +1,97 @@
+{
+  "slug": "2026-12-roykim-nolmo",
+  "title": "로이킴 '놀면 뭐하니' 95 서울가요제 대상…도훈×유노윤호 7.8%",
+  "description": "12월 19일 방송된 MBC '놀면 뭐하니?' '95 서울가요제' 2부에서 로이킴이 영예의 대상을 차지했습니다. 로이킴은 장발 록커 스타일로 변신해 강산에의 '넌 할 수 있어'를 열창했습니다. \"근 한 달 동안 강산에 선배님 모든 라이브 무대를 찾아보며 준비, 초심을 다지게 됐다\"는 소감도 전했습니다.\n\n이날 방송의 최고의 1분은 5세대 아이돌 투어스(TWS) 도훈과 2세대 동방신기 유노윤호가 세대를 뛰어넘어 듀스의 '나를 돌아봐'를 재현한 무대로, 분당 최고 시청률 7.8%를 기록했습니다.\n\n반전 무대와 수상도 이어졌습니다. 발라더 김민석은 현진영의 '흐린 기억 속의 그대'로 힙합 댄스를 선보여 금상을 받았고, 거미는 나미로 변신해 이소라와 함께 동상을, 정은지는 은상을 받았습니다. 최예나와 주우재는 투투로 활약했습니다. MC 유재석과 김희선은 '책받침 여신' 시절의 90년대 스타일로 등장했습니다.\n\n시청률도 좋았습니다. 수도권 6.5%, 전국 6.0%, 2054 세대 4.1%로 세 부문 모두 토요일 예능 1위를 기록하며 2주 연속 시청률 3관왕을 달성했습니다.\n\n자료: 스포츠동아·뉴스엔 보도(2026.12.20)\n\n#놀면뭐하니 #95서울가요제 #로이킴 #투어스 #도훈 #유노윤호 #동방신기 #듀스 #김민석 #거미 #이소라 #정은지 #최예나 #주우재 #유재석 #김희선 #쇼츠\n\n영상: Pixabay",
+  "pinned_comment": "로이킴의 '넌 할 수 있어' vs 도훈×유노윤호의 '나를 돌아봐', 오늘 무대 중 최고는 어느 쪽이었나요? (자료: 스포츠동아·뉴스엔 보도 2026.12.20)",
+  "hashtags": [
+    "#놀면뭐하니",
+    "#95서울가요제",
+    "#로이킴",
+    "#투어스",
+    "#도훈",
+    "#유노윤호",
+    "#동방신기",
+    "#듀스",
+    "#김민석",
+    "#거미",
+    "#이소라",
+    "#정은지",
+    "#최예나",
+    "#주우재",
+    "#유재석",
+    "#김희선",
+    "#쇼츠"
+  ],
+  "voice": "ko-KR-InJoonNeural",
+  "rate": "+10%",
+  "pitch": "+0Hz",
+  "footer": "놀면 뭐하니 · 95 서울가요제 · 2026.12.19",
+  "transition": "fade",
+  "transition_sec": 0.3,
+  "bg_overlay": 0.5,
+  "bg_fallback": "ken_burns",
+  "bg_provider": "pixabay",
+  "scenes": [
+    {
+      "badge": "12월 19일 방송 · MBC 놀면 뭐하니?",
+      "headline": "95 서울가요제\n대상은 로이킴",
+      "subtext": "2부 무대·시상식 · 시청률 3관왕",
+      "narration": "12월 19일 방송된 놀면 뭐하니 95 서울가요제 2부, 대상은 로이킴이었습니다.",
+      "bg_type": "stock_video",
+      "bg_query": "woman singer vocalist live music",
+      "bg_pixabay_id": 238854,
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "장발 록커 변신 · '넌 할 수 있어'",
+      "headline": "영예의 대상\n로이킴",
+      "subtext": "근 한 달간 강산에 라이브 보며 초심 다져",
+      "narration": "로이킴은 장발 록커로 변신해 강산에의 '넌 할 수 있어'를 열창하며 대상을 받았습니다.",
+      "bg_type": "stock_video",
+      "bg_query": "live music concert stage musician",
+      "bg_pixabay_id": 5994,
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "분당 최고 시청률 7.8%",
+      "headline": "도훈 × 유노윤호\n'나를 돌아봐'",
+      "subtext": "5세대 TWS×2세대 동방신기 · 듀스 재현",
+      "narration": "최고의 1분은 7.8퍼센트. 투어스 도훈과 동방신기 유노윤호가 세대를 뛰어넘어 듀스의 '나를 돌아봐'를 재현했습니다.",
+      "bg_type": "stock_video",
+      "bg_query": "live concert rock band stage",
+      "bg_pixabay_id": 221134,
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "반전 무대 · 수상 릴레이",
+      "headline": "김민석 금상\n거미·이소라 동상",
+      "subtext": "정은지 은상 · 최예나·주우재(투투) 활약",
+      "narration": "김민석은 '흐린 기억 속의 그대'로 힙합 댄스 금상, 거미와 이소라는 동상, 정은지는 은상, 최예나와 주우재는 투투로 활약했습니다.",
+      "bg_type": "stock_video",
+      "bg_query": "breakdance dancer handstand acrobatic",
+      "bg_pixabay_id": 21827,
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "MC 유재석 × 김희선",
+      "headline": "'책받침 여신'\n90년대 스타일",
+      "subtext": "유재석·김희선의 90년대 감성",
+      "narration": "MC 유재석과 김희선은 '책받침 여신' 시절의 90년대 스타일로 등장했습니다.",
+      "bg_type": "stock_video",
+      "bg_query": "broadcast microphone radio studio",
+      "bg_pixabay_id": 27465,
+      "bg_fit": "crop"
+    },
+    {
+      "badge": "토요일 예능 1위 · 2주 연속 3관왕",
+      "headline": "수도권 6.5%\n전국 6.0%\n2054 4.1%",
+      "subtext": "세 부문 모두 토요일 예능 1위",
+      "narration": "수도권 6.5퍼센트, 전국 6.0퍼센트, 20세에서 54세 4.1퍼센트로 세 부문 모두 토요일 예능 1위, 2주 연속 3관왕입니다.",
+      "bg_type": "stock_video",
+      "bg_query": "concert audience crowd live music",
+      "bg_pixabay_id": 1630,
+      "bg_fit": "crop",
+      "bg_overlay": 0.55
+    }
+  ]
+}
