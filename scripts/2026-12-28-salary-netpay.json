@@ -41,33 +41,36 @@
       "subtext": "시급 10,320원 → 10,700원 (+3.7%)\n월 2,156,880원 → 2,236,300원",
       "narration": "첫째, 최저임금. 시급 10,700원으로 올라 월 223만 6,300원입니다.",
       "bg_type": "stock_video",
-      "bg_query": "part time job worker",
-      "bg_fit": "crop"
+      "bg_query": "barista coffee cafe",
+      "bg_fit": "crop",
+      "bg_pixabay_id": 177164
     },
     {
       "badge": "2027년 1월부터 · 국민연금",
       "headline": "국민연금\n9.5% → 10.0%",
       "subtext": "직장인 본인 4.75% → 5.0%\n300만 원 14만 2,500원 → 15만 원",
-      "narration": "둘째, 국민연금. 9.5%에서 10%로 올라 월급 300만 원이면 7,500원 더 냅니다.",
+      "narration": "둘째, 국민연금. 9.5%에서 10%로 올라 월급 300만 원이면 매달 7,500원, 1년이면 9만 원 더 냅니다.",
       "bg_type": "stock_video",
-      "bg_query": "retired couple walking",
+      "bg_query": "elderly couple old age",
       "bg_fit": "crop",
-      "bg_overlay": 0.46
+      "bg_overlay": 0.46,
+      "bg_pixabay_id": 136836
     },
     {
       "badge": "2027년 1월부터 · 장기요양보험",
       "headline": "장기요양보험료\n또 오른다",
       "subtext": "0.9448% → 0.9994% (본인 0.4997%)\n월급 300만 원 기준 매달 약 +820원",
-      "narration": "셋째, 장기요양보험. 0.9994%로 올라 300만 원이면 820원 더 빠집니다.",
+      "narration": "셋째, 장기요양보험. 0.9994%로 올라 월급 300만 원이면 매달 약 820원 더 빠집니다.",
       "bg_type": "stock_video",
-      "bg_query": "caregiver elderly",
-      "bg_fit": "crop"
+      "bg_query": "man cane walking stick",
+      "bg_fit": "crop",
+      "bg_pixabay_id": 215081
     },
     {
       "badge": "2027년 1월부터 · 건강보험",
       "headline": "건강보험료율\n7.19% 동결",
       "subtext": "직장인 본인 부담 3.595% 그대로\n건강보험료는 오르지 않는다",
-      "narration": "건강보험료율은 7.19%로 동결, 직장인 부담은 3.595% 그대로입니다.",
+      "narration": "건강보험료율은 7.19%로 동결. 직장인 부담은 3.595% 그대로입니다.",
       "bg_type": "stock_video",
       "bg_query": "doctor stethoscope hospital",
       "bg_fit": "crop",
