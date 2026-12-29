@@ -42,7 +42,8 @@
       "subtext": "연간 카드·현금 사용액 합계 기준\n4천만 원이면 1천만 원 초과분부터",
       "narration": "소득공제는 총급여의 25%를 넘어야 시작됩니다. 4천만 원이면 1천만 원 초과분부터입니다.",
       "bg_type": "stock_video",
-      "bg_query": "calculator tax document desk",
+      "bg_query": "paycheck calculator desk",
+      "bg_pixabay_id": 349089,
       "bg_fit": "crop",
       "bg_overlay": 0.5
     },
@@ -52,7 +53,8 @@
       "subtext": "문턱은 신용카드부터 차감되는 구조\n이미 넘겼으면 남은 소비는 체크·현금",
       "narration": "문턱은 신용카드부터 차감됩니다. 이미 넘겼다면 체크카드·현금영수증이 두 배 유리합니다.",
       "bg_type": "stock_video",
-      "bg_query": "card payment shop counter",
+      "bg_query": "woman smartphone credit card",
+      "bg_pixabay_id": 209624,
       "bg_fit": "crop",
       "bg_overlay": 0.52
     },
