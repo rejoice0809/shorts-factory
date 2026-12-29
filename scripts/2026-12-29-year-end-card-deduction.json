@@ -53,7 +53,7 @@
       "subtext": "문턱은 신용카드부터 차감되는 구조\n이미 넘겼으면 남은 소비는 체크·현금",
       "narration": "문턱은 신용카드부터 차감됩니다. 이미 넘겼다면 체크카드·현금영수증이 두 배 유리합니다.",
       "bg_type": "stock_video",
-      "bg_query": "card payment retail counter",
+      "bg_query": "payment terminal card reader",
       "bg_pixabay_id": 269529,
       "bg_fit": "crop",
       "bg_overlay": 0.52
